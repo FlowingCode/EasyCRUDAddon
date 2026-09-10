@@ -20,6 +20,7 @@ The add-on is designed for easy integration with BackendCore (or any service lay
 │  │         Filter Form (EasyForm)          │ │
 │  │  [First Name] [Last Name] [Search] [X]  │ │
 │  └─────────────────────────────────────────┘ │
+│                         [+ New]               │
 │  ┌─────────────────────────────────────────┐ │
 │  │         Results Grid (EasyGrid)         │ │
 │  │  Name     │ Email      │ Age │ Actions  │ │
@@ -27,7 +28,6 @@ The add-on is designed for easy integration with BackendCore (or any service lay
 │  │  Jane Doe │ jane@...   │  28 │ ✎ 🗑    │ │
 │  │  ...      │            │     │          │ │
 │  └─────────────────────────────────────────┘ │
-│                         [+ New] [Export]      │
 └─────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────┐
@@ -45,337 +45,527 @@ The add-on is designed for easy integration with BackendCore (or any service lay
 
 ### 2.2 Filter Form vs Entity Form
 
-The CRUD uses **two separate `EasyForm` configurations**:
+The CRUD uses **two separate `EasyForm` instances, over two different bean types**:
 
-- **Filter Form**: Contains a subset of fields used for searching/filtering. Fields are never required. The form has "Search" and "Clear" buttons instead of "Save"/"Cancel".
-- **Entity Form**: Contains the fields needed for creating/editing an entity. Supports full validation. Used inside a dialog.
+- **Filter Form**: an `EasyForm<F>` over a dedicated **filter bean**. The form has "Search" and "Clear" buttons instead of "Save"/"Cancel".
+- **Entity Form**: an `EasyForm<T>` over the entity. Contains the fields needed for creating/editing. Supports full validation. Used inside a dialog.
+
+#### 2.2.1 The filter type is required
+
+`EasyCrud` does **not** filter over the entity type. Every consumer declares a filter class, and it is a mandatory constructor argument. There is no `F = T` convenience overload. Three reasons:
+
+- **"No filter" has to be representable.** A filter property must be able to say *don't constrain this*, which is `null`. Filter properties are therefore boxed: `Integer age`, never `int age`, which would filter as `0`.
+- **Filter criteria are not entity properties.** Ranges (`ageFrom`/`ageTo`, `dateFrom`/`dateTo`) and match-mode flags belong on a filter bean and have no place on the entity.
+- **Searchable fields are declared, not guessed.** The filter bean states exactly what can be searched on, instead of the CRUD deriving a subset of entity properties.
+
+```java
+public class PersonFilter {
+    private String firstName;
+    private String lastName;
+    private Integer ageFrom;     // boxed: null means "unconstrained"
+    private Integer ageTo;
+    // getters / setters
+}
+```
+
+`EasyCrud` requires nothing of the filter class beyond a public no-arg constructor. It is an ordinary POJO, bound by Easy Form exactly as any other bean, and the core API never mentions any base class or annotation. Consumers on BackendCore can extend `BaseFilter` instead and let the optional integration in [§3.13](#313-backendcore-integration-optional) do the work — that is a choice, not a requirement.
 
 ### 2.3 Service Abstraction
 
-`EasyCrud<T, ID>` interacts with the data layer through a service interface, making it agnostic to the persistence mechanism.
+`EasyCrud<T, F>` interacts with the data layer through a service interface, making it agnostic to the persistence mechanism. `T` is the entity type and `F` the filter type; turning `F` into a query is the service implementation's responsibility, and [§3.13](#313-backendcore-integration-optional) supplies a ready-made implementation for BackendCore.
 
 ## 3. API Design
 
-### 3.1 Service Interface — `CrudService<T, ID>`
+Two conventions hold throughout, matching the sibling add-ons:
+
+- **Every instance-level configuration method returns `this`**, as in `EasyForm` and `EasyColumn`. Accessors (`getGrid`, `getFilterForm`, …) return the thing asked for.
+- **Every callback type is `Serializable`** — `SerializableConsumer`, `SerializableFunction`, `SerializablePredicate`, `ValueProvider`, or a named `@FunctionalInterface` extending `Serializable`. See [§5](#5-serialization).
+
+`EasyCrud` does **not** re-export the configuration surface of the components it composes. There is no `setFilterProperties` / `setGridProperties` / `setFormProperties`: `EasyForm` already has `setVisibleFields(String...)` and `setFieldOrder(String...)`, and `EasyGrid` already has `addColumns(String...)`, `hideColumns(String...)` and `setColumnOrder(String...)`. Three parallel spellings of "restrict to these properties" would be one more than the family needs, so the accessors in [§3.5](#35-filter-form)–[§3.7](#37-entity-form-and-dialog) are the way in.
+
+### 3.1 Component Type
+
+```java
+public class EasyCrud<T, F> extends Composite<VerticalLayout>
+    implements HasSize, HasStyle, HasEnabled {
+```
+
+`EasyCrud` composes rather than extends its grid: `EasyGridComposite` is package-private and `EasyGrid` is final in practice, so the grid is held, not inherited. `T` is the entity type, `F` the filter type.
+
+### 3.2 Service Interface — `CrudService<T, F>`
 
 The consumer must provide an implementation of this interface:
 
 ```java
-public interface CrudService<T, ID> {
+public interface CrudService<T, F> extends Serializable {
 
     /**
      * Find entities matching the given filter, with pagination and sorting.
-     * @param filter the filter bean (populated from the filter form, nullable)
+     * @param filter the filter bean, populated from the filter form; never null,
+     *               though any of its properties may be null, meaning "unconstrained"
      * @param offset the starting index
      * @param limit the maximum number of results
-     * @param sortOrders the sort orders
+     * @param sortOrders the sort orders; each getSorted() is a bean property name
      * @return a list of matching entities
      */
-    List<T> find(T filter, int offset, int limit, List<QuerySortOrder> sortOrders);
+    List<T> find(F filter, int offset, int limit, List<QuerySortOrder> sortOrders);
 
-    /**
-     * Count entities matching the given filter.
-     */
-    int count(T filter);
+    /** Count entities matching the given filter, ignoring pagination. */
+    int count(F filter);
 
-    /**
-     * Save (create or update) an entity.
-     * @return the saved entity
-     */
+    /** Save (create or update) an entity, returning the saved instance. */
     T save(T entity);
 
-    /**
-     * Delete an entity.
-     */
+    /** Delete an entity. */
     void delete(T entity);
 }
 ```
 
-### 3.2 BackendCore Integration
+The interface names no persistence type and no base class. Paging and sorting are parameters rather than filter properties precisely so that `F` stays a plain bean — a filter type that already models them, such as BackendCore's `BaseFilter`, is served by [§3.13](#313-backendcore-integration-optional) instead.
 
-For projects using BackendCore, a single-line integration should be possible:
-
-```java
-// BackendCore provides a service that implements CrudService<T, ID>
-// The integration adapter makes it trivial:
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, backendCorePersonService);
-add(crud);
-```
-
-A `BackendCoreCrudServiceAdapter<T, ID>` can wrap a BackendCore service into the `CrudService` interface, handling filter-to-query translation, pagination, and sorting.
+**Sort keys are bean property names.** `EasyGridWrapper.createEasyColumn` sets each column's key from the property name and, when the column is sortable, calls `setSortProperty(propertyName)`. So every `QuerySortOrder.getSorted()` handed to `find` is a property name of `T`, and that is the contract implementors code against. A column added by `addColumn(Class, ValueProvider)` rather than by property name has no sort property and never appears in `sortOrders`.
 
 ### 3.3 Construction
 
 ```java
-// Minimal usage with CrudService
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, personCrudService);
-add(crud);
-
-// With explicit ID type
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, Long.class, personCrudService);
+EasyCrud<Person, PersonFilter> crud =
+    new EasyCrud<>(Person.class, PersonFilter.class, personCrudService);
 add(crud);
 ```
 
-### 3.4 Filter Form Configuration
+Both class literals are required: `EasyForm` and `EasyGrid` each take a `Class` to introspect, and `EasyCrud` needs a no-arg constructor on `F` to build an empty filter.
+
+There is no identifier type parameter. `EasyCrud` never addresses an entity by key — it holds the bean itself in every operation, and `save` / `delete` take that bean.
+
+### 3.4 How the Grid Gets Its Data
+
+`EasyCrud` binds the grid lazily, once, at construction. `EasyGridComposite` implements `HasLazyDataView<T, Void, GridLazyDataView<T>>`, so:
 
 ```java
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, personCrudService);
+grid.setItems(
+    query -> service.find(filter(), query.getOffset(), query.getLimit(), query.getSortOrders())
+                    .stream(),
+    query -> service.count(filter()));
+```
 
-// Define which fields appear in the filter form
-crud.setFilterProperties("firstName", "lastName", "email", "isActive");
+where `filter()` is the bean last committed by the filter form — initially a fresh `F`, never `null`. Pressing **Search** re-reads the filter form into that bean and refreshes; pressing **Clear** replaces it with a fresh `F` and refreshes.
 
-// Customize filter fields
-crud.getFilterForm().getField("firstName")
+```java
+// Re-fetch from the service, keeping the current filter, page and sort order.
+crud.refresh();
+```
+
+`refresh()` delegates to `getGrid().getLazyDataView().refreshAll()`. It runs automatically after a successful create, update or delete.
+
+### 3.5 Filter Form
+
+`getFilterForm()` returns the `EasyForm<F>` over the filter bean; everything `EasyForm` exposes applies.
+
+```java
+EasyForm<PersonFilter> filterForm = crud.getFilterForm();
+
+filterForm.setVisibleFields("firstName", "lastName", "email", "active");
+
+filterForm.configureField("firstName")
     .withLabel("Name")
     .withPlaceholder("Search by name...");
+```
 
-// Custom filter button label
-crud.setSearchButtonText("Find");
+The Search and Clear buttons are `EasyForm`'s own save and cancel actions, relabelled. `EasyForm` renders its button bar only when `setSaveAction` / `setCancelAction` are set, and `EasyCrud` sets both — so the bar exists because the CRUD put it there, and the labels come from [§3.10](#310-internationalization) rather than from `EasyFormI18n` directly.
 
-// Auto-search on field change (no explicit search button click needed)
-crud.setAutoSearch(true);
+```java
+// Search as the user types, with no Search button press
+crud.setAutoSearch(true);           // default: false
 
-// Collapsible filter form (starts collapsed or expanded)
-crud.setFilterCollapsible(true);
+// Collapsible filter panel
+crud.setFilterCollapsible(true);    // default: false
 crud.setFilterCollapsed(false);
-
-// Access the underlying EasyForm for full customization
-EasyForm<Person> filterForm = crud.getFilterForm();
 ```
 
-### 3.5 Grid Configuration
+`setAutoSearch(true)` subscribes through `EasyForm.addValueChangeListener` and debounces; the Search button stays visible unless hidden with `filterForm.setSaveButtonVisible(false)`.
+
+### 3.6 Grid
+
+`getGrid()` returns the `EasyGrid<T>`.
 
 ```java
-// Define which columns appear in the grid
-crud.setGridProperties("firstName", "lastName", "email", "age", "isActive");
-
-// Customize grid columns
-crud.getGrid().getColumnConfig("firstName").withHeader("Name").withFrozen(true);
-crud.getGrid().getColumnConfig("age").withTextAlign(ColumnTextAlign.END);
-
-// Enable export
-crud.getGrid().enableExport();
-
-// Access the underlying EasyGrid for full customization
 EasyGrid<Person> grid = crud.getGrid();
+
+grid.addColumns("firstName", "lastName", "email", "age", "birthDate", "active");
+grid.getColumn("firstName").setHeader("Name").setFrozen(true);
+grid.getColumn("age").setTextAlign(ColumnTextAlign.END);
 ```
 
-### 3.6 Entity Form Configuration (Create/Edit Dialog)
+Formatting sits where Easy Grid puts it. Per **type**, for the whole grid:
 
 ```java
-// Define which fields appear in the create/edit form
-crud.setFormProperties("firstName", "lastName", "email", "birthDate", "age", "address");
+grid.typeConfiguration(LocalDate.class)
+    .setFormatter(d -> d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+grid.typeConfiguration(Boolean.class)
+    .setFormatter(b -> b ? "Active" : "Inactive");
+```
 
-// Customize entity form fields
-crud.getEntityForm().getField("email").asRequired("Email is required");
-crud.getEntityForm().getField("firstName").asRequired("Name is required");
+Per **column**, overriding the type:
 
-// Customize dialog
-crud.setCreateDialogTitle("New Person");
-crud.setEditDialogTitle("Edit Person");
-crud.setDialogWidth("600px");
+```java
+grid.getColumn("birthDate")
+    .as(LocalDate.class)
+    .setFormatter(d -> d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+```
 
-// Access the underlying EasyForm for full customization
+Resolution order between the two is Easy Grid's, documented in its `CONFIGURATION_RESOLUTION.md`; `EasyCrud` adds nothing and overrides nothing.
+
+### 3.7 Entity Form and Dialog
+
+`getEntityForm()` returns the `EasyForm<T>` used inside the dialog.
+
+```java
 EasyForm<Person> entityForm = crud.getEntityForm();
+
+entityForm.setVisibleFields("firstName", "lastName", "email", "birthDate", "age", "address");
+entityForm.configureField("email").asRequired("Email is required");
+entityForm.configureField("firstName").asRequired("Name is required");
 ```
 
-### 3.7 CRUD Actions Configuration
+`EasyCrud` owns the form's save action: Save validates through the binder, calls `CrudService.save`, fires the [§3.9](#39-event-hooks) events, closes the dialog and refreshes. Cancel closes without saving. Setting `setSaveAction` or `setCancelAction` on the entity form yourself replaces that wiring and is not supported — use the event hooks, or [§3.11](#311-layout-and-dialog-customization)'s dialog factory.
 
 ```java
-// Enable/disable specific CRUD operations
-crud.setCreateEnabled(true);    // Shows "New" button (default: true)
-crud.setUpdateEnabled(true);    // Shows "Edit" action per row (default: true)
-crud.setDeleteEnabled(true);    // Shows "Delete" action per row (default: true)
-
-// Customize action labels
-crud.setCreateButtonText("Add Person");
-crud.setEditActionText("Edit");
-crud.setDeleteActionText("Remove");
-
-// Confirmation for delete
-crud.setDeleteConfirmation("Are you sure you want to delete {name}?");
-crud.setDeleteConfirmation(person ->
-    "Are you sure you want to delete " + person.getFirstName() + " " + person.getLastName() + "?"
-);
-
-// Custom actions on the grid (additional row actions)
-crud.getGrid().addRowAction("Send Email", VaadinIcon.ENVELOPE, person -> {
-    emailService.send(person);
-});
-
-// Custom toolbar buttons (next to the "New" button)
-crud.addToolbarButton("Import", VaadinIcon.UPLOAD, () -> {
-    showImportDialog();
-});
+crud.setDialogWidth("600px");
+crud.setDialogFullScreen(false);   // default: false
 ```
 
-### 3.8 Event Hooks
+Dialog titles come from [§3.10](#310-internationalization).
+
+### 3.8 Actions
+
+**Row actions.** Edit and Delete are `EasyRowAction<T>` instances on the grid, and are returned rather than hidden behind boolean switches:
 
 ```java
-// Before/after create
-crud.addBeforeCreateListener(event -> {
-    // Pre-populate defaults for new entity
-    event.getBean().setCreatedBy(getCurrentUser());
-});
+crud.getEditAction().visibleWhen(person -> person.isEditableBy(currentUser()));
 
-crud.addAfterCreateListener(event -> {
-    Notification.show("Created: " + event.getBean());
-});
+crud.getDeleteAction()
+    .enabledWhen(person -> !person.isProtected())
+    .withConfirmation(person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
 
-// Before/after update
-crud.addBeforeUpdateListener(event -> {
-    event.getBean().setUpdatedBy(getCurrentUser());
-});
+crud.getDeleteAction().remove();   // drop the action entirely
+```
 
-crud.addAfterUpdateListener(event -> {
-    Notification.show("Updated successfully");
-});
+`withConfirmation(ValueProvider<T, String>)` is Easy Grid's own, as are the `(String)`, `(String, String)`, `(String, ValueProvider)` and `(ValueProvider, ValueProvider)` overloads; the confirmation is a Vaadin `ConfirmDialog`, which satisfies [§6](#6-accessibility)'s focus-trap requirement without any work here.
 
-// Before/after delete (before can cancel)
-crud.addBeforeDeleteListener(event -> {
-    if (event.getBean().isProtected()) {
-        event.cancel();
-        Notification.show("Cannot delete a protected entity");
+Additional row actions and their presentation pass straight through `HasRowActions`:
+
+```java
+crud.getGrid().addRowAction("Send Email", VaadinIcon.ENVELOPE, person -> emailService.send(person));
+crud.getGrid().setRowActionsStyle(RowActionsStyle.DROPDOWN);   // or INLINE_BUTTONS, CONTEXT_MENU
+crud.getGrid().setDefaultRowActionVariants(ButtonVariant.LUMO_SMALL);
+```
+
+**Toolbar.** The New button is the one CRUD operation that is not a row action:
+
+```java
+crud.setCreateEnabled(false);      // hides the New button; default: true
+
+Button importButton = crud.addToolbarButton("Import", VaadinIcon.UPLOAD.create(),
+    e -> showImportDialog(), ButtonVariant.LUMO_TERTIARY);
+crud.removeToolbarButton(importButton);
+```
+
+The signature mirrors `EasyForm.addButton(String, Component, ComponentEventListener<ClickEvent<Button>>, ButtonVariant...)` and likewise returns the `Button`.
+
+### 3.9 Event Hooks
+
+Events extend `ComponentEvent<EasyCrud<T, F>>` and listeners are `ComponentEventListener`, so they are serializable and each `addXListener` returns a `Registration`.
+
+| Event | Cancellable | Fired |
+|---|---|---|
+| `BeforeCreateEvent<T, F>` | yes | after the dialog's bean is instantiated, before it is shown |
+| `AfterCreateEvent<T, F>` | no | after `save` returns |
+| `BeforeUpdateEvent<T, F>` | yes | after validation, before `save` |
+| `AfterUpdateEvent<T, F>` | no | after `save` returns |
+| `BeforeDeleteEvent<T, F>` | yes | after confirmation, before `delete` |
+| `AfterDeleteEvent<T, F>` | no | after `delete` returns |
+
+```java
+crud.addBeforeCreateListener(e -> e.getBean().setCreatedBy(currentUser()));
+crud.addAfterCreateListener(e -> Notification.show("Created: " + e.getBean()));
+crud.addBeforeUpdateListener(e -> e.getBean().setUpdatedBy(currentUser()));
+
+crud.addBeforeDeleteListener(e -> {
+    if (!securityService.mayDelete(e.getBean())) {
+        e.cancel();
+        Notification.show("Not allowed");
     }
 });
-
-crud.addAfterDeleteListener(event -> {
-    Notification.show("Deleted successfully");
-});
-
-// Error handling
-crud.setErrorHandler((operation, entity, exception) -> {
-    Notification.show("Error during " + operation + ": " + exception.getMessage());
-});
 ```
 
-### 3.9 Layout Customization
+`cancel()` aborts the operation and leaves the dialog open where one is involved. For rules that depend only on the row, prefer `getDeleteAction().enabledWhen(...)` from [§3.8](#38-actions) — it disables the action instead of letting the user discover the refusal after confirming.
+
+**Errors.** Any exception thrown by `CrudService` reaches a handler:
 
 ```java
-// Toolbar position
-crud.setToolbarPosition(ToolbarPosition.TOP);    // Above the grid (default)
-crud.setToolbarPosition(ToolbarPosition.BOTTOM);  // Below the grid
+@FunctionalInterface
+public interface CrudErrorHandler<T> extends Serializable {
+    void onError(CrudOperation operation, T bean, Exception exception);
+}
 
-// Full-screen dialog
-crud.setDialogFullScreen(true);
+crud.setErrorHandler((operation, bean, exception) ->
+    Notification.show("Error during " + operation + ": " + exception.getMessage()));
+```
 
-// Custom dialog factory (complete control over the dialog)
+`CrudOperation` is `FIND`, `COUNT`, `SAVE`, `DELETE`. The default handler logs and shows an error `Notification`; the dialog stays open on `SAVE` so the user's input is not lost.
+
+### 3.10 Internationalization
+
+Every user-visible string is on one object, as `EasyForm` does with `EasyFormI18n`:
+
+```java
+crud.setI18n(new EasyCrudI18n()
+    .setSearch("Find")
+    .setClear("Reset")
+    .setCreate("Add Person")
+    .setEdit("Edit")
+    .setDelete("Remove")
+    .setCreateDialogTitle("New Person")
+    .setEditDialogTitle("Edit Person")
+    .setDeleteConfirmationTitle("Confirm deletion")
+    .setDeleteConfirmationMessage("Are you sure you want to delete this record?"));
+```
+
+`setSearch` / `setClear` are pushed into the filter form's `EasyFormI18n` save and cancel texts. The static `setDeleteConfirmationMessage` is the default; a per-entity message is set with `getDeleteAction().withConfirmation(ValueProvider)`, which takes precedence.
+
+### 3.11 Layout and Dialog Customization
+
+```java
+crud.setToolbarPosition(ToolbarPosition.TOP);      // default
+crud.setToolbarPosition(ToolbarPosition.BOTTOM);
+```
+
+Both factory seams are named interfaces, since no JDK functional type has the right arity:
+
+```java
+@FunctionalInterface
+public interface DialogFactory<T> extends Serializable {
+    Dialog createDialog(EasyForm<T> entityForm, CrudMode mode);
+}
+
+@FunctionalInterface
+public interface SearchViewFactory<T, F> extends Serializable {
+    Component createSearchView(EasyForm<F> filterForm, EasyGrid<T> grid, Component toolbar);
+}
+
 crud.setDialogFactory((entityForm, mode) -> {
     Dialog dialog = new Dialog();
     dialog.setHeaderTitle(mode == CrudMode.CREATE ? "New Person" : "Edit Person");
     dialog.add(entityForm);
-    // ... custom layout
     return dialog;
 });
 
-// Custom layout for the search view
-crud.setSearchViewFactory((filterForm, grid, toolbar) -> {
-    VerticalLayout layout = new VerticalLayout();
-    layout.add(filterForm, toolbar, grid);
-    return layout;
-});
+crud.setSearchViewFactory((filterForm, grid, toolbar) ->
+    new VerticalLayout(filterForm, toolbar, grid));
 ```
 
-### 3.10 CRUD Modes
+A custom dialog factory is responsible for the dialog only. `EasyCrud` still owns the form's save and cancel wiring, so a factory that adds its own Save button must call `crud.save()` from it.
 
-The CRUD operates in different modes:
+### 3.12 Modes
 
 | Mode | Description |
 |------|-------------|
-| `VIEW` | Default mode — filter form + grid visible |
-| `CREATE` | Entity dialog open for creating a new entity |
-| `EDIT` | Entity dialog open for editing an existing entity |
+| `VIEW` | Filter form and grid visible; no dialog |
+| `CREATE` | Entity dialog open over a new bean |
+| `EDIT` | Entity dialog open over an existing bean |
 
 ```java
-// Programmatic mode switching
 crud.openCreateDialog();
 crud.openEditDialog(person);
 crud.closeDialog();
 
-// Listen for mode changes
-crud.addModeChangeListener(event -> {
-    // event.getMode(), event.getBean()
-});
+crud.addModeChangeListener(e -> log(e.getMode(), e.getBean()));  // getBean() is null in VIEW
 ```
+
+### 3.13 BackendCore Integration (optional)
+
+BackendCore support is **optional and additive**. Nothing in [§3.1](#31-component-type)–[§3.12](#312-modes) refers to it, the core API compiles and runs without BackendCore on the classpath, and a consumer who does not use it never sees it. It is declared `<optional>true</optional>` in `pom.xml`, so it is not transitive: consumers who want it add `backend-core-model` themselves.
+
+For consumers who do use it, `BaseFilter` is a better filter base than a bare POJO, because it already models what [§2.2.1](#221-the-filter-type-is-required) asks of a filter type — `@WhenNull` defaults to `Policy.SKIP`, so a null field emits no predicate, and two fields sharing one `@Attribute` with `@From` and `@To` become a bounded range. It also carries `firstResult`, `maxResult` and `orders`.
+
+The add-on ships one class to bridge the two shapes:
+
+```java
+public abstract class BaseFilterCrudService<T, F extends BaseFilter> implements CrudService<T, F> {
+
+    protected abstract QueryDao<T, ?> getDao();
+
+    @Override
+    public List<T> find(F filter, int offset, int limit, List<QuerySortOrder> sortOrders) {
+        filter.setFirstResult(offset);
+        filter.setMaxResult(limit);
+        filter.setOrders(null);                       // orders accumulate; reset first
+        sortOrders.forEach(o -> filter.addOrder(o.getSorted(),
+            o.getDirection() == SortDirection.ASCENDING ? Order.ASC : Order.DESC));
+        return getDao().filter(filter);
+    }
+
+    @Override
+    public int count(F filter) {
+        filter.setFirstResult(null);                  // count is over the whole result set
+        filter.setMaxResult(null);
+        return Math.toIntExact(getDao().count(filter));
+    }
+}
+```
+
+Two details it exists to get right, and which a hand-written service would have to repeat: `addOrder` accumulates into a `LinkedHashMap`, so the orders are reset before each fetch rather than appended to; and the paging bounds are cleared before `count`, since a count constrained by `maxResult` is not a count.
+
+A consumer then supplies the DAO and the two write methods:
+
+```java
+public class PersonCrudService extends BaseFilterCrudService<Person, PersonFilter> {
+    private final PersonDao dao;
+    protected QueryDao<Person, Long> getDao() { return dao; }
+    public Person save(Person entity)         { return dao.save(entity); }
+    public void delete(Person entity)         { dao.delete(entity); }
+}
+```
+
+Filter-to-query translation never appears here: `BaseFilterJpaProcessor` reflects over the annotated fields and builds the `CriteriaQuery` inside BackendCore. The prerequisites and their current state are in [§7](#7-dependencies); all of them apply to this section only.
 
 ## 4. Complete Usage Examples
 
 ### 4.1 Minimal CRUD
 
 ```java
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, personCrudService);
+public class PersonFilter {
+    private String firstName;
+    private String lastName;
+    private Integer age;     // boxed: null means "any age"
+    // getters / setters
+}
+
+EasyCrud<Person, PersonFilter> crud =
+    new EasyCrud<>(Person.class, PersonFilter.class, personCrudService);
 add(crud);
 ```
 
-This single line produces a fully functional CRUD with:
-- All POJO fields as filter fields
-- All POJO fields as grid columns (sortable)
-- Create, Edit, Delete actions
-- Auto-generated labels from property names
+A filter class plus one constructor call produce a fully functional CRUD with:
+- All filter bean properties as filter fields
+- All entity properties as grid columns (sortable)
+- Create, Edit and Delete actions, Delete confirmed
+- Labels derived from property names
 
 ### 4.2 Customized CRUD
 
 ```java
-EasyCrud<Person, Long> crud = new EasyCrud<>(Person.class, personCrudService);
+EasyCrud<Person, PersonFilter> crud =
+    new EasyCrud<>(Person.class, PersonFilter.class, personCrudService);
 
-// Filter form: only search by name and email
-crud.setFilterProperties("firstName", "lastName", "email");
+// Filter form: search by name and email only
+crud.getFilterForm().setVisibleFields("firstName", "lastName", "email");
+crud.getFilterForm().configureField("firstName").withPlaceholder("Search by name...");
 
-// Grid: show specific columns
-crud.setGridProperties("firstName", "lastName", "email", "age", "birthDate", "isActive");
-crud.getGrid().getColumnConfig("birthDate").withDateFormat("dd/MM/yyyy");
-crud.getGrid().getColumnConfig("isActive").withBooleanLabels("Active", "Inactive");
-crud.getGrid().enableExport();
+// Grid: columns and formatting
+crud.getGrid().addColumns("firstName", "lastName", "email", "age", "birthDate", "active");
+crud.getGrid().getColumn("age").setTextAlign(ColumnTextAlign.END);
+crud.getGrid().typeConfiguration(LocalDate.class)
+    .setFormatter(d -> d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+crud.getGrid().typeConfiguration(Boolean.class)
+    .setFormatter(b -> b ? "Active" : "Inactive");
 
-// Entity form: configure fields for create/edit
-crud.setFormProperties("firstName", "lastName", "email", "birthDate", "age", "address", "isActive");
-crud.getEntityForm().getField("firstName").asRequired("Name is required");
-crud.getEntityForm().getField("email").asRequired("Email is required");
+// Entity form
+crud.getEntityForm().setVisibleFields(
+    "firstName", "lastName", "email", "birthDate", "age", "address", "active");
+crud.getEntityForm().configureField("firstName").asRequired("Name is required");
+crud.getEntityForm().configureField("email").asRequired("Email is required");
 
 // Actions
-crud.setDeleteConfirmation(person ->
-    "Delete " + person.getFirstName() + " " + person.getLastName() + "?"
-);
-crud.addAfterCreateListener(event ->
-    Notification.show(event.getBean().getFirstName() + " created")
-);
+crud.getDeleteAction().withConfirmation(
+    person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
+crud.addAfterCreateListener(e ->
+    Notification.show(e.getBean().getFirstName() + " created"));
 
 add(crud);
 ```
 
-### 4.3 BackendCore Integration
+### 4.3 Implementing `CrudService`
+
+The service is the only place that knows the persistence mechanism. It reads the filter's
+properties, applies paging and sorting, and returns entities:
 
 ```java
-// Assuming a BackendCore-based PersonService
-EasyCrud<Person, Long> crud = new EasyCrud<>(
-    Person.class,
-    new BackendCoreCrudServiceAdapter<>(personBackendCoreService)
-);
+public class PersonCrudService implements CrudService<Person, PersonFilter> {
 
-crud.setFilterProperties("firstName", "lastName");
-crud.setGridProperties("firstName", "lastName", "email", "age");
-crud.setFormProperties("firstName", "lastName", "email", "birthDate", "age");
+    private final PersonRepository repository;
 
-add(crud);
+    @Override
+    public List<Person> find(PersonFilter filter, int offset, int limit,
+                             List<QuerySortOrder> sortOrders) {
+        // sortOrders carry Person property names; see 3.2
+        return repository.search(toQuery(filter), offset, limit, toSort(sortOrders));
+    }
+
+    @Override
+    public int count(PersonFilter filter) {
+        return repository.count(toQuery(filter));
+    }
+
+    @Override
+    public Person save(Person entity) {
+        return repository.save(entity);
+    }
+
+    @Override
+    public void delete(Person entity) {
+        repository.delete(entity);
+    }
+}
 ```
+
+`toQuery` is the consumer's own translation, and a null property means "unconstrained".
+
+### 4.4 The Same CRUD on BackendCore
+
+With [§3.13](#313-backendcore-integration-optional)'s optional base class, the filter carries its own criteria and the service
+shrinks to the two write methods:
+
+```java
+public class PersonFilter extends BaseFilter {
+    @Attribute("firstName")       private String firstName;
+    @Attribute("birthDate") @From private LocalDate bornAfter;
+    @Attribute("birthDate") @To   private LocalDate bornBefore;
+    // getters / setters
+}
+
+public class PersonCrudService extends BaseFilterCrudService<Person, PersonFilter> {
+    private final PersonDao dao;
+    protected QueryDao<Person, Long> getDao() { return dao; }
+    public Person save(Person entity)         { return dao.save(entity); }
+    public void delete(Person entity)         { dao.delete(entity); }
+}
+```
+
+The view code is identical either way — `EasyCrud` is constructed the same, and nothing in
+[§4.2](#42-customized-crud) changes.
 
 ## 5. Serialization
 
-`EasyCrud<T, ID>` and all its sub-components must be fully serializable for Vaadin session persistence.
+`EasyCrud<T, F>` and all its sub-components must be fully serializable for Vaadin session persistence. That extends to everything the consumer hands over: `CrudService<T, F>` is declared `Serializable`, the entity bean must be, and every callback seam in [§3](#3-api-design) is a `Serializable` functional type.
+
+A plain filter POJO must be made `Serializable` by its author, like any other bean held in the session.
+
+**`BaseFilter` does not implement `Serializable`.** `EasyCrud` holds the current filter instance as field state, so a session using [§3.13](#313-backendcore-integration-optional)'s BackendCore path cannot be serialized until that is fixed upstream. It affects only that path — a consumer on a plain POJO filter is unaffected — but it does mean the BackendCore integration is not finished until `BaseFilter implements Serializable`. Listed in [§7](#7-dependencies).
 
 ## 6. Accessibility
 
 - The search view and entity dialog must be fully keyboard-navigable.
 - Focus must be managed correctly when opening/closing the entity dialog.
-- The delete confirmation dialog must trap focus.
+- The delete confirmation dialog must trap focus. This comes from Easy Grid: `EasyRowAction.withConfirmation` is backed by Vaadin's `ConfirmDialog`, so it is satisfied by using that rather than by anything implemented here.
 - All buttons and actions must have descriptive labels for screen readers.
 
 ## 7. Dependencies
 
-- **Easy Form Add-on** (for filter form and entity form)
-- **Easy Grid Add-on** (for results grid)
-- **Grid Exporter Add-on** (transitive, via Easy Grid)
-- Vaadin Flow (24.x)
+- **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-data`) — **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. Three things gate that path, none of which gate the add-on: `BaseFilter` is on the unmerged `base-filter` branch ([PR #115](https://github.com/FlowingCode/backend-core/pull/115), `1.2.0-SNAPSHOT`) and absent from `master`; `BaseFilter` does not implement `Serializable` (see [§5](#5-serialization)); and `QueryDao.filter(BaseFilter)` / `count(BaseFilter)` are `default` methods that throw `UnsupportedOperationException`. Verified against the branch tip `9babdd8` on 2026-09-14.
+- **Easy Form Add-on** — filter form and entity form. Unreleased at time of writing (`1.0.0-SNAPSHOT`), so Easy CRUD cannot be released before it is.
+- **Easy Grid Add-on** — results grid and row actions. Requires a version carrying `EasyRowAction.withConfirmation(ValueProvider)` ([EasyGridAddon#18](https://github.com/FlowingCode/EasyGridAddon/issues/18)), which is in `1.0.1-SNAPSHOT` but not in the released 1.0.0.
+- Vaadin Flow 24.10.8 or later — the highest of the two dependencies' pins, and above this repo's current 24.9.1.
 - Lombok (per Flowing Code convention for new add-ons)
 
 ## 8. Non-Goals (Out of Scope)
@@ -385,3 +575,4 @@ add(crud);
 - Bulk edit operations
 - Audit logging (the consumer is responsible for audit trails)
 - Complex search with OR/AND query builders (simple property matching only)
+- Grid export (deferred; it has to exist in Easy Grid before it can be exposed here)
