@@ -245,12 +245,13 @@ crud.getEditAction().visibleWhen(person -> person.isEditableBy(currentUser()));
 
 crud.getDeleteAction()
     .enabledWhen(person -> !person.isProtected())
-    .withConfirmation(person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
+    .withConfirmation("Confirm deletion",
+        person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
 
 crud.getDeleteAction().remove();   // drop the action entirely
 ```
 
-`withConfirmation(ValueProvider<T, String>)` is Easy Grid's own, as are the `(String)`, `(String, String)`, `(String, ValueProvider)` and `(ValueProvider, ValueProvider)` overloads; the confirmation is a Vaadin `ConfirmDialog`, which satisfies [§6](#6-accessibility)'s focus-trap requirement without any work here.
+`withConfirmation` is Easy Grid's own. As of Easy Grid 1.1.0 its overloads are `(String message)`, `(String title, String message)` and `(String title, ValueProvider<T, String> messageProvider)`; a per-entity message without a heading passes `null` as the title. The confirmation is a Vaadin `ConfirmDialog`, which satisfies [§6](#6-accessibility)'s focus-trap requirement without any work here.
 
 Additional row actions and their presentation pass straight through `HasRowActions`:
 
@@ -331,7 +332,9 @@ crud.setI18n(new EasyCrudI18n()
     .setDeleteConfirmationMessage("Are you sure you want to delete this record?"));
 ```
 
-`setSearch` / `setClear` are pushed into the filter form's `EasyFormI18n` save and cancel texts. The static `setDeleteConfirmationMessage` is the default; a per-entity message is set with `getDeleteAction().withConfirmation(ValueProvider)`, which takes precedence.
+`setSearch` / `setClear` are pushed into the filter form's `EasyFormI18n` save and cancel texts. The static `setDeleteConfirmationTitle` / `setDeleteConfirmationMessage` are the default; a per-entity message is set with `getDeleteAction().withConfirmation(String, ValueProvider)`, which takes precedence.
+
+The confirm and cancel buttons of the delete confirmation are not on `EasyCrudI18n`: Easy Grid 1.1.0 hardcodes them as "Ok" and "Cancel" and offers no way to change them. They join `EasyCrudI18n` once Easy Grid exposes them.
 
 ### 3.11 Layout and Dialog Customization
 
@@ -383,6 +386,8 @@ crud.addModeChangeListener(e -> log(e.getMode(), e.getBean()));  // getBean() is
 ```
 
 ### 3.13 BackendCore Integration (optional)
+
+> **Later phase.** This section is not part of the first release. Easy CRUD ships first with the `CrudService` interface of [§3.2](#32-service-interface--crudservicet-f) alone; the BackendCore implementation follows as an optional addition once its prerequisites in [§7](#7-dependencies) are met. The design below is kept so the core API stays compatible with it.
 
 BackendCore support is **optional and additive**. Nothing in [§3.1](#31-component-type)–[§3.12](#312-modes) refers to it, the core API compiles and runs without BackendCore on the classpath, and a consumer who does not use it never sees it. It is declared `<optional>true</optional>` in `pom.xml`, so it is not transitive: consumers who want it add `backend-core-model` themselves.
 
@@ -477,7 +482,7 @@ crud.getEntityForm().configureField("firstName").asRequired("Name is required");
 crud.getEntityForm().configureField("email").asRequired("Email is required");
 
 // Actions
-crud.getDeleteAction().withConfirmation(
+crud.getDeleteAction().withConfirmation("Confirm deletion",
     person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
 crud.addAfterCreateListener(e ->
     Notification.show(e.getBean().getFirstName() + " created"));
@@ -523,7 +528,7 @@ public class PersonCrudService implements CrudService<Person, PersonFilter> {
 
 ### 4.4 The Same CRUD on BackendCore
 
-With [§3.13](#313-backendcore-integration-optional)'s optional base class, the filter carries its own criteria and the service
+Later phase, see [§3.13](#313-backendcore-integration-optional). With [§3.13](#313-backendcore-integration-optional)'s optional base class, the filter carries its own criteria and the service
 shrinks to the two write methods:
 
 ```java
@@ -562,10 +567,10 @@ A plain filter POJO must be made `Serializable` by its author, like any other be
 
 ## 7. Dependencies
 
-- **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-data`) — **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. Three things gate that path, none of which gate the add-on: `BaseFilter` is on the unmerged `base-filter` branch ([PR #115](https://github.com/FlowingCode/backend-core/pull/115), `1.2.0-SNAPSHOT`) and absent from `master`; `BaseFilter` does not implement `Serializable` (see [§5](#5-serialization)); and `QueryDao.filter(BaseFilter)` / `count(BaseFilter)` are `default` methods that throw `UnsupportedOperationException`. Verified against the branch tip `9babdd8` on 2026-09-14.
-- **Easy Form Add-on** — filter form and entity form. Unreleased at time of writing (`1.0.0-SNAPSHOT`), so Easy CRUD cannot be released before it is.
-- **Easy Grid Add-on** — results grid and row actions. Requires a version carrying `EasyRowAction.withConfirmation(ValueProvider)` ([EasyGridAddon#18](https://github.com/FlowingCode/EasyGridAddon/issues/18)), which is in `1.0.1-SNAPSHOT` but not in the released 1.0.0.
-- Vaadin Flow 24.10.8 or later — the highest of the two dependencies' pins, and above this repo's current 24.9.1.
+- **Easy Form Add-on** 1.0.0 or later — filter form and entity form.
+- **Easy Grid Add-on** 1.1.0 or later — results grid and row actions. 1.1.0 is the first release with a per-entity confirmation message, `EasyRowAction.withConfirmation(String, ValueProvider)` ([EasyGridAddon#18](https://github.com/FlowingCode/EasyGridAddon/issues/18)).
+- Vaadin Flow 24.10.8 or later — the highest of the two dependencies' pins.
+- **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-data`) — later phase, **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. Three things gate that path, none of which gate the add-on: `BaseFilter` is on the unmerged `base-filter` branch ([PR #115](https://github.com/FlowingCode/backend-core/pull/115), `1.2.0-SNAPSHOT`) and absent from `master`; `BaseFilter` does not implement `Serializable` (see [§5](#5-serialization)); and `QueryDao.filter(BaseFilter)` / `count(BaseFilter)` are `default` methods that throw `UnsupportedOperationException`. Verified against the branch tip `9babdd8` on 2026-09-14.
 - Lombok (per Flowing Code convention for new add-ons)
 
 ## 8. Non-Goals (Out of Scope)
