@@ -32,7 +32,10 @@ import com.vaadin.flow.router.Route;
 public class EasyCrudDemoView extends TabbedDemo {
 
   public EasyCrudDemoView() {
-    addDemo(EasyCrudDemo.class);
+    addDemo(EasyCrudBasicDemo.class);
+    addDemo(EasyCrudEventsDemo.class);
+    addDemo(EasyCrudCustomizationDemo.class);
+    addDemo(EasyCrudLayoutDemo.class);
     setSizeFull();
   }
 }

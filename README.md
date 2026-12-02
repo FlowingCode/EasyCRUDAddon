@@ -6,11 +6,20 @@
 
 # Easy CRUD Add-on
 
-This is a template project for building new Vaadin 24 add-ons
+A complete CRUD (search, create, edit and delete) for any bean type, built from one constructor call on top of [Easy Form](https://github.com/FlowingCode/EasyFormAddon) and [Easy Grid](https://github.com/FlowingCode/EasyGridAddon).
 
 ## Features
 
-* List the features of your add-on in here
+* Search view with a filter form generated from a filter bean, and a sortable, lazy-loaded grid of the results
+* Create and edit in a dialog with a form generated from the entity
+* Edit and delete row actions, with a confirmation before deleting
+* Persistence through a single `CrudService` interface
+* Before and after save and delete events, cancellable before the operation
+* Customizable error handling
+* Internationalization of buttons, tooltips and dialog titles
+* Three-state (any / yes / no) filter for `Boolean` properties
+* Replaceable search view layout and entity dialog
+* Full access to the underlying forms, grid and actions for further customization
 
 ## Online demo
 
@@ -90,7 +99,107 @@ Easy CRUD Add-on is written by Flowing Code S.A.
 
 ## Getting started
 
-Add your code samples in this section
+`EasyCrud<T, F>` needs three things: the entity type `T`, a filter type `F` whose properties become the search fields, and a `CrudService<T, F>` that does the persistence.
+
+```java
+public class PersonFilter implements Serializable {
+  private String firstName;
+  private String lastName;
+  private Boolean active; // null means "any"
+  // getters and setters
+}
+
+EasyCrud<Person, PersonFilter> crud =
+    new EasyCrud<>(Person.class, PersonFilter.class, new PersonService());
+add(crud);
+```
+
+This shows a filter form with one field per filter property, Search and Clear buttons, a New button, and a grid with one sortable column per entity property and Edit and Delete actions in each row.
+
+### Implementing `CrudService`
+
+The service is the only place that knows how entities are stored. A `null` filter property means the property is not constrained, and the sort orders carry entity property names.
+
+```java
+public class PersonService implements CrudService<Person, PersonFilter> {
+
+  @Override
+  public List<Person> find(PersonFilter filter, int offset, int limit,
+      List<QuerySortOrder> sortOrders) {
+    return repository.search(toQuery(filter), offset, limit, toSort(sortOrders));
+  }
+
+  @Override
+  public int count(PersonFilter filter) {
+    return repository.count(toQuery(filter));
+  }
+
+  @Override
+  public Person save(Person entity) {
+    return repository.save(entity);
+  }
+
+  @Override
+  public void delete(Person entity) {
+    repository.delete(entity);
+  }
+}
+```
+
+### Customizing the forms, grid and actions
+
+The parts of the CRUD are Easy Form, Easy Grid and Vaadin components, available through `getFilterForm()`, `getGrid()`, `getEntityForm()`, `getToolbar()`, `getCreateButton()`, `getEditAction()` and `getDeleteAction()`.
+
+```java
+crud.getFilterForm().setVisibleFields("firstName", "lastName");
+crud.getGrid().hideColumns("id");
+crud.getEntityForm().configureField("firstName").asRequired("First name is required");
+crud.setDeleteConfirmation("Confirm deletion",
+    person -> "Delete " + person.getFirstName() + "?");
+```
+
+Set the delete confirmation with `setDeleteConfirmation` rather than on the action itself, so that `setI18n` keeps it.
+
+### Events and errors
+
+```java
+crud.addBeforeDeleteListener(e -> {
+  if (Boolean.TRUE.equals(e.getBean().getActive())) {
+    e.cancel();
+  }
+});
+crud.addAfterSaveListener(e -> Notification.show(e.getBean().getFirstName() + " saved"));
+crud.setErrorHandler((operation, bean, exception) ->
+    Notification.show("Could not " + operation.name().toLowerCase() + ": " + exception.getMessage()));
+```
+
+### Internationalization
+
+```java
+crud.setI18n(new EasyCrudI18n()
+    .setSearch("Buscar")
+    .setClear("Limpiar")
+    .setCreate("Nuevo")
+    .setEdit("Editar")
+    .setDelete("Eliminar"));
+```
+
+`EasyCrudI18n` also holds the labels of the `Boolean` filter, the titles of the dialog, the texts and buttons of the delete confirmation, and the message of the default error handler. The Save and Cancel buttons of the dialog belong to the entity form, and are translated with `crud.getEntityForm().setI18n(...)`.
+
+### Layout and dialog
+
+A `SearchViewFactory` arranges the filter form, the grid and the toolbar, and a `DialogFactory` builds the dialog that holds the entity form. The CRUD still handles Save and Cancel.
+
+```java
+crud.setSearchViewFactory((filterForm, grid, toolbar) ->
+    new VerticalLayout(new Details("Filters", filterForm), grid, toolbar));
+
+crud.setDialogFactory((entityForm, mode) -> {
+  Dialog dialog = new Dialog(entityForm);
+  dialog.setHeaderTitle(mode == CrudMode.CREATE ? "New person" : "Edit person");
+  return dialog;
+});
+```
 
 ## Special configuration when using Spring
 

@@ -18,15 +18,21 @@
  * #L%
  */
 
+
 package com.flowingcode.vaadin.addons.easycrud;
 
-import com.vaadin.flow.component.Tag;
-import com.vaadin.flow.component.dependency.JsModule;
-import com.vaadin.flow.component.dependency.NpmPackage;
-import com.vaadin.flow.component.html.Div;
+/** The {@link CrudService} operation during which an error occurred. */
+public enum CrudOperation {
 
-@SuppressWarnings("serial")
-@NpmPackage(value = "@polymer/paper-input", version = "3.2.1")
-@JsModule("@polymer/paper-input/paper-input.js")
-@Tag("paper-input")
-public class EasyCrudAddon extends Div {}
+  /** Fetching a page of entities with {@link CrudService#find}. */
+  FIND,
+
+  /** Counting the entities with {@link CrudService#count}. */
+  COUNT,
+
+  /** Saving an entity with {@link CrudService#save}. */
+  SAVE,
+
+  /** Deleting an entity with {@link CrudService#delete}. */
+  DELETE
+}
