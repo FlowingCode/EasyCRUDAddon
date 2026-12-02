@@ -19,12 +19,20 @@
  */
 package com.flowingcode.vaadin.addons.easycrud.test;
 
-import com.flowingcode.vaadin.addons.easycrud.EasyCrudAddon;
+import com.flowingcode.vaadin.addons.easycrud.EasyCrud;
+import com.flowingcode.vaadin.addons.easycrud.EasyCrudI18n;
+import com.flowingcode.vaadin.addons.easycrud.Person;
+import com.flowingcode.vaadin.addons.easycrud.PersonFilter;
+import com.flowingcode.vaadin.addons.easycrud.PersonService;
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.html.Div;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.Locale;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -44,9 +52,38 @@ public class SerializationTest {
   @Test
   public void testSerialization() throws ClassNotFoundException, IOException {
     try {
-      testSerializationOf(new EasyCrudAddon());
+      // Easy Grid reads the locale of the current UI when it creates its columns
+      UI ui = new UI();
+      ui.setLocale(Locale.ENGLISH);
+      UI.setCurrent(ui);
+      testSerializationOf(new EasyCrud<>(Person.class, PersonFilter.class, new PersonService()));
     } catch (Exception e) {
       Assert.fail("Problem while testing serialization: " + e.getMessage());
+    } finally {
+      UI.setCurrent(null);
+    }
+  }
+
+  @Test
+  public void testSerializationOfConfiguredCrud() throws ClassNotFoundException, IOException {
+    try {
+      UI ui = new UI();
+      ui.setLocale(Locale.ENGLISH);
+      UI.setCurrent(ui);
+      EasyCrud<Person, PersonFilter> crud =
+          new EasyCrud<>(Person.class, PersonFilter.class, new PersonService());
+      crud.setI18n(new EasyCrudI18n().setCreate("Nuevo"));
+      crud.addBeforeSaveListener(e -> {});
+      crud.addAfterDeleteListener(e -> {});
+      crud.setErrorHandler((operation, bean, exception) -> {});
+      crud.setSearchViewFactory((filterForm, grid, toolbar) -> new Div(filterForm, grid, toolbar));
+      crud.setDialogFactory((entityForm, mode) -> new Dialog(entityForm));
+      crud.openCreateDialog();
+      testSerializationOf(crud);
+    } catch (Exception e) {
+      Assert.fail("Problem while testing serialization: " + e.getMessage());
+    } finally {
+      UI.setCurrent(null);
     }
   }
 }

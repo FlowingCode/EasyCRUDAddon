@@ -148,7 +148,7 @@ grid.setItems(
     query -> service.count(filter()));
 ```
 
-where `filter()` is the bean last committed by the filter form — initially a fresh `F`, never `null`. Pressing **Search** re-reads the filter form into that bean and refreshes; pressing **Clear** replaces it with a fresh `F` and refreshes.
+where `filter()` is the bean last committed by the filter form — initially a fresh `F`, never `null`. Pressing **Search** copies the values of the filter form into a fresh `F` and refreshes, so the filter a `CrudService` receives never changes afterwards; pressing **Clear** replaces it with a fresh `F` and refreshes.
 
 ```java
 // Re-fetch from the service, keeping the current filter, page and sort order.
@@ -173,16 +173,23 @@ filterForm.configureField("firstName")
 
 The Search and Clear buttons are `EasyForm`'s own save and cancel actions, relabelled. `EasyForm` renders its button bar only when `setSaveAction` / `setCancelAction` are set, and `EasyCrud` sets both — so the bar exists because the CRUD put it there, and the labels come from [§3.10](#310-internationalization) rather than from `EasyFormI18n` directly.
 
-```java
-// Search as the user types, with no Search button press
-crud.setAutoSearch(true);           // default: false
+`crud.search()` does what the Search button does, so searching as the user types needs nothing more than Easy Form's own listener:
 
-// Collapsible filter panel
-crud.setFilterCollapsible(true);    // default: false
-crud.setFilterCollapsed(false);
+```java
+crud.getFilterForm().addValueChangeListener(e -> crud.search());
+crud.getFilterForm().setSaveButtonVisible(false);   // optional: no Search button
 ```
 
-`setAutoSearch(true)` subscribes through `EasyForm.addValueChangeListener` and debounces; the Search button stays visible unless hidden with `filterForm.setSaveButtonVisible(false)`.
+**Default components for filters.** Easy Form renders a `Boolean` as a checkbox, which cannot be `null`: left unchecked, it would filter by `false`, against [§2.2.1](#221-the-filter-type-is-required). So `EasyCrud` registers its own defaults on the filter form only, through Easy Form's per-instance `setComponentFactory`. A `Boolean` filter property is rendered as a three-state select — Any, Yes, No — where Any is `null`. The entity form keeps Easy Form's defaults. Further filter-specific defaults are added the same way.
+
+A consumer overrides them as on any `EasyForm`, per type or per property:
+
+```java
+crud.getFilterForm().setComponentFactory(Boolean.class, () -> new RadioButtonGroup<>());
+crud.getFilterForm().configureField("active").withComponent(new Checkbox());
+```
+
+A collapsible filter panel is a matter of layout, and belongs to [§3.11](#311-layout-and-dialog-customization)'s search view factory.
 
 ### 3.6 Grid
 
@@ -229,29 +236,23 @@ entityForm.configureField("firstName").asRequired("Name is required");
 
 `EasyCrud` owns the form's save action: Save validates through the binder, calls `CrudService.save`, fires the [§3.9](#39-event-hooks) events, closes the dialog and refreshes. Cancel closes without saving. Setting `setSaveAction` or `setCancelAction` on the entity form yourself replaces that wiring and is not supported — use the event hooks, or [§3.11](#311-layout-and-dialog-customization)'s dialog factory.
 
-```java
-crud.setDialogWidth("600px");
-crud.setDialogFullScreen(false);   // default: false
-```
-
-Dialog titles come from [§3.10](#310-internationalization).
+Dialog titles come from [§3.10](#310-internationalization). Size, full-screen and any other presentation of the dialog belong to [§3.11](#311-layout-and-dialog-customization)'s dialog factory.
 
 ### 3.8 Actions
 
-**Row actions.** Edit and Delete are `EasyRowAction<T>` instances on the grid, and are returned rather than hidden behind boolean switches:
+**Row actions.** Edit and Delete are `EasyRowAction<T>` instances on the grid, and are returned rather than hidden behind boolean switches. They are a pencil and a trash can whose text from [§3.10](#310-internationalization) is both their label and their tooltip. Both are marked `iconOnly`, so the inline buttons show only the icon, while the label names the action in the `DROPDOWN` and `CONTEXT_MENU` styles and is the accessible name of the inline button. `getEditAction().iconOnly(false)` shows the text next to the icon.
 
 ```java
 crud.getEditAction().visibleWhen(person -> person.isEditableBy(currentUser()));
 
-crud.getDeleteAction()
-    .enabledWhen(person -> !person.isProtected())
-    .withConfirmation("Confirm deletion",
-        person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
+crud.getDeleteAction().enabledWhen(person -> !person.isProtected());
+crud.setDeleteConfirmation("Confirm deletion",
+    person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
 
 crud.getDeleteAction().remove();   // drop the action entirely
 ```
 
-`withConfirmation` is Easy Grid's own. As of Easy Grid 1.1.0 its overloads are `(String message)`, `(String title, String message)` and `(String title, ValueProvider<T, String> messageProvider)`; a per-entity message without a heading passes `null` as the title. The confirmation is a Vaadin `ConfirmDialog`, which satisfies [§6](#6-accessibility)'s focus-trap requirement without any work here.
+The delete confirmation is set through `EasyCrud`, not directly on the action: `setDeleteConfirmation(String title, ValueProvider<T, String> messageProvider)` replaces the default one from [§3.10](#310-internationalization), and a `null` title gives a dialog without a heading. `EasyCrud` keeps the title and the message and builds the action's confirmation from them, together with the button texts of [§3.10](#310-internationalization), whenever they or the texts change. Easy Grid does not expose the confirmation an action holds, so this is how `EasyCrud` tells a custom confirmation from its default one. The confirmation is a Vaadin `ConfirmDialog`, which satisfies [§6](#6-accessibility)'s focus-trap requirement without any work here.
 
 Additional row actions and their presentation pass straight through `HasRowActions`:
 
@@ -261,35 +262,37 @@ crud.getGrid().setRowActionsStyle(RowActionsStyle.DROPDOWN);   // or INLINE_BUTT
 crud.getGrid().setDefaultRowActionVariants(ButtonVariant.LUMO_SMALL);
 ```
 
-**Toolbar.** The New button is the one CRUD operation that is not a row action:
+**Toolbar.** The New button is the one CRUD operation that is not a row action. As `EasyForm` exposes its buttons through `getSaveButton()` and `getCancelButton()`, `EasyCrud` exposes the New button and the toolbar that holds it:
 
 ```java
-crud.setCreateEnabled(false);      // hides the New button; default: true
+crud.getCreateButton().setVisible(false);      // no New button
 
-Button importButton = crud.addToolbarButton("Import", VaadinIcon.UPLOAD.create(),
-    e -> showImportDialog(), ButtonVariant.LUMO_TERTIARY);
-crud.removeToolbarButton(importButton);
+crud.getToolbar().add(new Button("Import", VaadinIcon.UPLOAD.create(), e -> showImportDialog()));
 ```
 
-The signature mirrors `EasyForm.addButton(String, Component, ComponentEventListener<ClickEvent<Button>>, ButtonVariant...)` and likewise returns the `Button`.
+`getCreateButton()` returns the `Button`; `getToolbar()` returns the `HorizontalLayout` it sits in.
 
 ### 3.9 Event Hooks
 
 Events extend `ComponentEvent<EasyCrud<T, F>>` and listeners are `ComponentEventListener`, so they are serializable and each `addXListener` returns a `Registration`.
 
+Every event fires once the user has finished with the dialog or the confirmation, so the bean it carries is the one about to be, or just, saved or deleted. The save events carry the [§3.12](#312-modes) `CrudMode`, which tells a create from an update.
+
 | Event | Cancellable | Fired |
 |---|---|---|
-| `BeforeCreateEvent<T, F>` | yes | after the dialog's bean is instantiated, before it is shown |
-| `AfterCreateEvent<T, F>` | no | after `save` returns |
-| `BeforeUpdateEvent<T, F>` | yes | after validation, before `save` |
-| `AfterUpdateEvent<T, F>` | no | after `save` returns |
+| `BeforeSaveEvent<T, F>` | yes | after validation, before `save` |
+| `AfterSaveEvent<T, F>` | no | after `save` returns |
 | `BeforeDeleteEvent<T, F>` | yes | after confirmation, before `delete` |
 | `AfterDeleteEvent<T, F>` | no | after `delete` returns |
 
 ```java
-crud.addBeforeCreateListener(e -> e.getBean().setCreatedBy(currentUser()));
-crud.addAfterCreateListener(e -> Notification.show("Created: " + e.getBean()));
-crud.addBeforeUpdateListener(e -> e.getBean().setUpdatedBy(currentUser()));
+crud.addBeforeSaveListener(e -> {
+    if (e.getMode() == CrudMode.CREATE) {
+        e.getBean().setCreatedBy(currentUser());
+    }
+    e.getBean().setUpdatedBy(currentUser());
+});
+crud.addAfterSaveListener(e -> Notification.show("Saved: " + e.getBean()));
 
 crud.addBeforeDeleteListener(e -> {
     if (!securityService.mayDelete(e.getBean())) {
@@ -313,7 +316,9 @@ crud.setErrorHandler((operation, bean, exception) ->
     Notification.show("Error during " + operation + ": " + exception.getMessage()));
 ```
 
-`CrudOperation` is `FIND`, `COUNT`, `SAVE`, `DELETE`. The default handler logs and shows an error `Notification`; the dialog stays open on `SAVE` so the user's input is not lost.
+`CrudOperation` is `FIND`, `COUNT`, `SAVE`, `DELETE`. The default handler logs and shows an error `Notification` with the [§3.10](#310-internationalization) error message; the dialog stays open on `SAVE` so the user's input is not lost.
+
+The entity form writes into the bean before `BeforeSaveEvent` fires, so listeners see the new values. When the save is cancelled or `CrudService.save` throws, the writable properties of the bean are set back to their values from when the dialog opened, so the bean in the grid does not keep unsaved values.
 
 ### 3.10 Internationalization
 
@@ -326,24 +331,25 @@ crud.setI18n(new EasyCrudI18n()
     .setCreate("Add Person")
     .setEdit("Edit")
     .setDelete("Remove")
+    .setAny("Any")
+    .setYes("Yes")
+    .setNo("No")
     .setCreateDialogTitle("New Person")
     .setEditDialogTitle("Edit Person")
     .setDeleteConfirmationTitle("Confirm deletion")
-    .setDeleteConfirmationMessage("Are you sure you want to delete this record?"));
+    .setDeleteConfirmationMessage("Are you sure you want to delete this record?")
+    .setDeleteConfirmationConfirm("Delete")
+    .setDeleteConfirmationCancel("Cancel")
+    .setErrorMessage("The operation could not be completed."));
 ```
 
-`setSearch` / `setClear` are pushed into the filter form's `EasyFormI18n` save and cancel texts. The static `setDeleteConfirmationTitle` / `setDeleteConfirmationMessage` are the default; a per-entity message is set with `getDeleteAction().withConfirmation(String, ValueProvider)`, which takes precedence.
+`setSearch` / `setClear` are pushed into the filter form's `EasyFormI18n` save and cancel texts. `setEdit` / `setDelete` are the labels and tooltips of the [§3.8](#38-actions) row actions. `setAny` / `setYes` / `setNo` are the options of the [§3.5](#35-filter-form) three-state select for `Boolean` filters.
 
-The confirm and cancel buttons of the delete confirmation are not on `EasyCrudI18n`: Easy Grid 1.1.0 hardcodes them as "Ok" and "Cancel" and offers no way to change them. They join `EasyCrudI18n` once Easy Grid exposes them.
+`setDeleteConfirmationTitle` / `setDeleteConfirmationMessage` are the default confirmation, used until `setDeleteConfirmation` sets a custom one, which then wins whether `setI18n` is called before or after. `setDeleteConfirmationConfirm` / `setDeleteConfirmationCancel` are the buttons of either, and `null` gives the default text, since a button needs one. `setErrorMessage` is the message of the default error handler of [§3.9](#39-event-hooks). A confirmation set directly with `getDeleteAction().withConfirmation(...)` bypasses this, and the next `setI18n` replaces it.
 
 ### 3.11 Layout and Dialog Customization
 
-```java
-crud.setToolbarPosition(ToolbarPosition.TOP);      // default
-crud.setToolbarPosition(ToolbarPosition.BOTTOM);
-```
-
-Both factory seams are named interfaces, since no JDK functional type has the right arity:
+Layout and dialog presentation are not configured through setters on `EasyCrud`, but through two factory seams. Both are named interfaces, since no JDK functional type has the right arity:
 
 ```java
 @FunctionalInterface
@@ -367,23 +373,46 @@ crud.setSearchViewFactory((filterForm, grid, toolbar) ->
     new VerticalLayout(filterForm, toolbar, grid));
 ```
 
+The default search view is the one above: filter form, toolbar, grid. The factory covers what would otherwise be separate setters:
+
+```java
+// Toolbar below the grid
+crud.setSearchViewFactory((filterForm, grid, toolbar) ->
+    new VerticalLayout(filterForm, grid, toolbar));
+
+// Collapsible filter panel
+crud.setSearchViewFactory((filterForm, grid, toolbar) ->
+    new VerticalLayout(new Details("Filters", filterForm), toolbar, grid));
+
+// Dialog size
+crud.setDialogFactory((entityForm, mode) -> {
+    Dialog dialog = new Dialog(entityForm);
+    dialog.setWidth("600px");
+    return dialog;
+});
+```
+
 A custom dialog factory is responsible for the dialog only. `EasyCrud` still owns the form's save and cancel wiring, so a factory that adds its own Save button must call `crud.save()` from it.
 
 ### 3.12 Modes
 
+`CrudMode` tells the dialog factory which operation the dialog is for:
+
 | Mode | Description |
 |------|-------------|
-| `VIEW` | Filter form and grid visible; no dialog |
 | `CREATE` | Entity dialog open over a new bean |
 | `EDIT` | Entity dialog open over an existing bean |
+
+The dialog can also be driven from code, for instance from a custom button:
 
 ```java
 crud.openCreateDialog();
 crud.openEditDialog(person);
+crud.save();          // what the dialog's Save button does
 crud.closeDialog();
-
-crud.addModeChangeListener(e -> log(e.getMode(), e.getBean()));  // getBean() is null in VIEW
 ```
+
+`save()` validates the entity form and, when it is valid, fires the [§3.9](#39-event-hooks) save events, calls `CrudService.save`, closes the dialog and refreshes. It does nothing when the dialog is not open or the form does not validate.
 
 ### 3.13 BackendCore Integration (optional)
 
@@ -482,10 +511,10 @@ crud.getEntityForm().configureField("firstName").asRequired("Name is required");
 crud.getEntityForm().configureField("email").asRequired("Email is required");
 
 // Actions
-crud.getDeleteAction().withConfirmation("Confirm deletion",
+crud.setDeleteConfirmation("Confirm deletion",
     person -> "Delete " + person.getFirstName() + " " + person.getLastName() + "?");
-crud.addAfterCreateListener(e ->
-    Notification.show(e.getBean().getFirstName() + " created"));
+crud.addAfterSaveListener(e ->
+    Notification.show(e.getBean().getFirstName() + " saved"));
 
 add(crud);
 ```
@@ -568,7 +597,7 @@ A plain filter POJO must be made `Serializable` by its author, like any other be
 ## 7. Dependencies
 
 - **Easy Form Add-on** 1.0.0 or later — filter form and entity form.
-- **Easy Grid Add-on** 1.1.0 or later — results grid and row actions. 1.1.0 is the first release with a per-entity confirmation message, `EasyRowAction.withConfirmation(String, ValueProvider)` ([EasyGridAddon#18](https://github.com/FlowingCode/EasyGridAddon/issues/18)).
+- **Easy Grid Add-on** 1.3.0 or later — results grid and row actions. 1.2.0 added custom button texts in a row action confirmation, `EasyRowAction.withConfirmation(String, ValueProvider, String, String)` ([EasyGridAddon#22](https://github.com/FlowingCode/EasyGridAddon/issues/22)), which [§3.10](#310-internationalization) needs for the delete confirmation buttons. 1.3.0 added `EasyRowAction.label` and `iconOnly` ([EasyGridAddon#26](https://github.com/FlowingCode/EasyGridAddon/issues/26)), which [§3.8](#38-actions) needs for row action labels that follow `setI18n`.
 - Vaadin Flow 24.10.8 or later — the highest of the two dependencies' pins.
 - **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-data`) — later phase, **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. Three things gate that path, none of which gate the add-on: `BaseFilter` is on the unmerged `base-filter` branch ([PR #115](https://github.com/FlowingCode/backend-core/pull/115), `1.2.0-SNAPSHOT`) and absent from `master`; `BaseFilter` does not implement `Serializable` (see [§5](#5-serialization)); and `QueryDao.filter(BaseFilter)` / `count(BaseFilter)` are `default` methods that throw `UnsupportedOperationException`. Verified against the branch tip `9babdd8` on 2026-09-14.
 - Lombok (per Flowing Code convention for new add-ons)
