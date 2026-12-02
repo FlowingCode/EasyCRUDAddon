@@ -20,7 +20,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <drivers.dir>${project.basedir}/drivers</drivers.dir>
         <jetty.version>11.0.20</jetty.version>
-        <flowingcode.commons.demo.version>5.4.0</flowingcode.commons.demo.version>
+        <flowingcode.commons.demo.version>5.5.0</flowingcode.commons.demo.version>
         <lombok.version>1.18.40</lombok.version>
         <easy-grid.version>1.3.0</easy-grid.version>
         <easy-form.version>1.0.0</easy-form.version>
