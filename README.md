@@ -14,6 +14,7 @@ A complete CRUD (search, create, edit and delete) for any bean type, built from 
 * Create and edit in a dialog with a form generated from the entity
 * Edit and delete row actions, with a confirmation before deleting
 * Persistence through a single `CrudService` interface
+* Optional BackendCore integration, where the filter describes its own query
 * Before and after save and delete events, cancellable before the operation
 * Customizable error handling
 * Internationalization of buttons, tooltips and dialog titles
@@ -145,6 +146,40 @@ public class PersonService implements CrudService<Person, PersonFilter> {
   }
 }
 ```
+
+### Using BackendCore (optional)
+
+With [BackendCore](https://github.com/FlowingCode/backend-core), the filter can extend `BaseFilter` and describe its own query conditions with annotations, and `BackendCoreCrudServiceAdapter` turns an existing BackendCore `CrudService` into the service of the CRUD, so every operation runs through that service, with its validations, conversions and transactions. BackendCore is an optional dependency of the add-on, so add it to your project:
+
+```xml
+<dependency>
+  <groupId>com.flowingcode.backend-core</groupId>
+  <artifactId>backend-core-model</artifactId>
+  <version>1.3.0</version>
+</dependency>
+<dependency>
+  <groupId>com.flowingcode.backend-core</groupId>
+  <artifactId>backend-core-business</artifactId>
+  <version>1.3.0</version>
+</dependency>
+```
+
+```java
+@Getter
+@Setter
+public class PersonFilter extends BaseFilter implements Serializable {
+  @Attribute("firstName") @Like(ignoreCase = true) private String firstName;
+  @Attribute("birthDate") @From private LocalDate bornAfter;
+  @Attribute("birthDate") @To private LocalDate bornBefore;
+}
+
+// personService is a BackendCore CrudService<Person, Long>
+EasyCrud<Person, PersonFilter> crud = new EasyCrud<>(Person.class, PersonFilter.class,
+    new BackendCoreCrudServiceAdapter<>(personService));
+```
+
+The entity must implement BackendCore's `Identifiable`, as `BaseEntity` does: `save` creates the entity with the `save` of the service when it has no id, and updates it with `update` otherwise. Then it returns the stored entity, read back with `findById`, so it has what the persistence layer set on it, for example a new `@Version`. The BackendCore service must implement the `BaseFilter` queries, as the services built on `CrudServiceMixin` or `ConversionCrudServiceMixin` do; Spring's `JpaCrudService` does not support them yet. The filter needs plain `void` setters: a chained setter (`@Accessors(chain = true)`) hides its property from the filter form.
+
 
 ### Customizing the forms, grid and actions
 

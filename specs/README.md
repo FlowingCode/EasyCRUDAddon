@@ -416,52 +416,76 @@ crud.closeDialog();
 
 ### 3.13 BackendCore Integration (optional)
 
-> **Later phase.** This section is not part of the first release. Easy CRUD ships first with the `CrudService` interface of [§3.2](#32-service-interface--crudservicet-f) alone; the BackendCore implementation follows as an optional addition once its prerequisites in [§7](#7-dependencies) are met. The design below is kept so the core API stays compatible with it.
-
-BackendCore support is **optional and additive**. Nothing in [§3.1](#31-component-type)–[§3.12](#312-modes) refers to it, the core API compiles and runs without BackendCore on the classpath, and a consumer who does not use it never sees it. It is declared `<optional>true</optional>` in `pom.xml`, so it is not transitive: consumers who want it add `backend-core-model` themselves.
+BackendCore support is **optional and additive**. Nothing in [§3.1](#31-component-type)–[§3.12](#312-modes) refers to it, the core API compiles and runs without BackendCore on the classpath, and a consumer who does not use it never sees it. Everything that uses BackendCore lives in its own package, `com.flowingcode.vaadin.addons.easycrud.backendcore`, and a test checks that no other class imports it. It is declared `<optional>true</optional>` in `pom.xml`, so it is not transitive: consumers who want it add `backend-core-model` and `backend-core-business` themselves.
 
 For consumers who do use it, `BaseFilter` is a better filter base than a bare POJO, because it already models what [§2.2.1](#221-the-filter-type-is-required) asks of a filter type — `@WhenNull` defaults to `Policy.SKIP`, so a null field emits no predicate, and two fields sharing one `@Attribute` with `@From` and `@To` become a bounded range. It also carries `firstResult`, `maxResult` and `orders`.
 
-The add-on ships one class to bridge the two shapes:
+The add-on ships one class to bridge the two shapes: an adapter of a BackendCore business `CrudService<T, K>` (from `backend-core-business`), built with that service and nothing else. The consumer's BackendCore service keeps its validators, its business-to-persistence conversion and its transactions, and the adapter only translates each call:
 
 ```java
-public abstract class BaseFilterCrudService<T, F extends BaseFilter> implements CrudService<T, F> {
+public class BackendCoreCrudServiceAdapter<T extends Identifiable<K>, K, F extends BaseFilter>
+        implements CrudService<T, F> {
 
-    protected abstract QueryDao<T, ?> getDao();
+    private final com.flowingcode.backendcore.service.CrudService<T, K> service;
+
+    public BackendCoreCrudServiceAdapter(com.flowingcode.backendcore.service.CrudService<T, K> service) {
+        this.service = Objects.requireNonNull(service, "service");
+    }
 
     @Override
     public List<T> find(F filter, int offset, int limit, List<QuerySortOrder> sortOrders) {
         filter.setFirstResult(offset);
         filter.setMaxResult(limit);
-        filter.setOrders(null);                       // orders accumulate; reset first
-        sortOrders.forEach(o -> filter.addOrder(o.getSorted(),
-            o.getDirection() == SortDirection.ASCENDING ? Order.ASC : Order.DESC));
-        return getDao().filter(filter);
+        Map<String, Order> orders = new LinkedHashMap<>();
+        sortOrders.forEach(o -> orders.put(o.getSorted(),
+            o.getDirection() == SortDirection.DESCENDING ? Order.DESC : Order.ASC));
+        filter.setOrders(orders);                     // replaces the orders of the last fetch
+        return service.filter(filter);
     }
 
     @Override
     public int count(F filter) {
         filter.setFirstResult(null);                  // count is over the whole result set
         filter.setMaxResult(null);
-        return Math.toIntExact(getDao().count(filter));
+        return Math.toIntExact(service.count(filter));
+    }
+
+    @Override
+    public T save(T entity) {
+        K id = entity.getId();
+        if (id == null) {
+            id = service.save(entity);                // creates, and returns the id
+        } else {
+            service.update(entity);
+        }
+        return service.findById(id).orElseThrow(...); // the stored entity
+    }
+
+    @Override
+    public void delete(T entity) {
+        service.delete(entity);
     }
 }
 ```
 
-Two details it exists to get right, and which a hand-written service would have to repeat: `addOrder` accumulates into a `LinkedHashMap`, so the orders are reset before each fetch rather than appended to; and the paging bounds are cleared before `count`, since a count constrained by `maxResult` is not a count.
+Two details it exists to get right, and which a hand-written service would have to repeat: `addOrder` accumulates into the filter's orders, so the orders are replaced with `setOrders` on each fetch rather than appended to; and the paging bounds are cleared before `count`, since a count constrained by `maxResult` is not a count. The filter it changes is the copy that `EasyCrud` hands to the service ([§3.4](#34-how-the-grid-gets-its-data)), never the one the filter form is bound to.
 
-A consumer then supplies the DAO and the two write methods:
+Easy CRUD has one `save`, while BackendCore splits it into `save`, which creates the entity and returns its id, and `update`, which returns nothing. The adapter tells them apart by the id of the entity, so the entity type must implement BackendCore's `Identifiable<K>`, as `BaseEntity` does: no id means a new entity. Either way `save` then reads the stored entity back with `findById`: returning the instance it was given would lose what the persistence layer set on the stored one, such as a generated id or a `@Version`, and the next edit of that row would then fail.
+
+The adapter opens no transactions. Each call to the BackendCore service runs in the transaction of that service, as its `@Transactional` methods declare: the mixins of `backend-core-business-impl` mark every operation `@Transactional(REQUIRED)`, and a container such as Spring applies it. The demo has no container, so its service opens the transactions itself.
+
+A consumer then only builds the adapter over its service:
 
 ```java
-public class PersonCrudService extends BaseFilterCrudService<Person, PersonFilter> {
-    private final PersonDao dao;
-    protected QueryDao<Person, Long> getDao() { return dao; }
-    public Person save(Person entity)         { return dao.save(entity); }
-    public void delete(Person entity)         { dao.delete(entity); }
-}
+new EasyCrud<>(Person.class, PersonFilter.class, new BackendCoreCrudServiceAdapter<>(personService));
 ```
 
-Filter-to-query translation never appears here: `BaseFilterJpaProcessor` reflects over the annotated fields and builds the `CriteriaQuery` inside BackendCore. The prerequisites and their current state are in [§7](#7-dependencies); all of them apply to this section only.
+The BackendCore service must implement the `BaseFilter` overloads of `QueryService.filter` and `count`, added in backend-core 1.3.0: the defaults in `QueryService` throw `UnsupportedOperationException`, and `ConversionQueryServiceMixin` (and so `QueryServiceMixin`, `CrudServiceMixin` and `ConversionCrudServiceMixin`) implements them by delegating to the `QueryDao`. Spring's `JpaCrudService` does not implement them yet, so it cannot be adapted. Filter-to-query translation never appears here: `BaseFilterJpaProcessor` reflects over the annotated fields and builds the `CriteriaQuery` inside BackendCore.
+
+Two requirements on the filter subclass:
+
+- **Plain `void` setters.** `BaseFilter` declares chained setters, which Vaadin's `BeanPropertySet` does not see as setters, so `firstResult`, `maxResult` and `orders` are read-only properties: the filter form does not show them, and the copy of [§3.4](#34-how-the-grid-gets-its-data) does not carry them over. The same would hide the subclass's own properties, so the subclass must use ordinary setters (Lombok's `@Setter` without `@Accessors(chain = true)`).
+- **`implements Serializable`**, like any filter ([§5](#5-serialization)).
 
 ## 4. Complete Usage Examples
 
@@ -557,23 +581,20 @@ public class PersonCrudService implements CrudService<Person, PersonFilter> {
 
 ### 4.4 The Same CRUD on BackendCore
 
-Later phase, see [§3.13](#313-backendcore-integration-optional). With [§3.13](#313-backendcore-integration-optional)'s optional base class, the filter carries its own criteria and the service
-shrinks to the two write methods:
+With [§3.13](#313-backendcore-integration-optional)'s optional adapter, the filter carries its own criteria and the service
+is an existing BackendCore service, adapted with one constructor:
 
 ```java
-public class PersonFilter extends BaseFilter {
-    @Attribute("firstName")       private String firstName;
-    @Attribute("birthDate") @From private LocalDate bornAfter;
-    @Attribute("birthDate") @To   private LocalDate bornBefore;
-    // getters / setters
+@Getter
+@Setter
+public class PersonFilter extends BaseFilter implements Serializable {
+    @Attribute("firstName") @Like(ignoreCase = true) private String firstName;
+    @Attribute("birthDate") @From                    private LocalDate bornAfter;
+    @Attribute("birthDate") @To                      private LocalDate bornBefore;
 }
 
-public class PersonCrudService extends BaseFilterCrudService<Person, PersonFilter> {
-    private final PersonDao dao;
-    protected QueryDao<Person, Long> getDao() { return dao; }
-    public Person save(Person entity)         { return dao.save(entity); }
-    public void delete(Person entity)         { dao.delete(entity); }
-}
+CrudService<Person, PersonFilter> service =
+    new BackendCoreCrudServiceAdapter<>(personService);  // a BackendCore CrudService<Person, Long>
 ```
 
 The view code is identical either way — `EasyCrud` is constructed the same, and nothing in
@@ -585,7 +606,7 @@ The view code is identical either way — `EasyCrud` is constructed the same, an
 
 A plain filter POJO must be made `Serializable` by its author, like any other bean held in the session.
 
-**`BaseFilter` does not implement `Serializable`.** `EasyCrud` holds the current filter instance as field state, so a session using [§3.13](#313-backendcore-integration-optional)'s BackendCore path cannot be serialized until that is fixed upstream. It affects only that path — a consumer on a plain POJO filter is unaffected — but it does mean the BackendCore integration is not finished until `BaseFilter implements Serializable`. Listed in [§7](#7-dependencies).
+A `BaseFilter` subclass is no different: `BaseFilter` itself does not implement `Serializable`, so the subclass declares it. Java serialization then keeps the subclass's own properties and re-creates the `BaseFilter` part with its no-arg constructor, which loses `firstResult`, `maxResult` and `orders`. That is harmless here, since [§3.13](#313-backendcore-integration-optional)'s `BackendCoreCrudServiceAdapter` sets all three on every query. The adapter holds the BackendCore service it adapts, so that service must be serializable too, or keep what is not, such as a DAO or an `EntityManager`, in a `transient` field or look it up when needed, as with any service.
 
 ## 6. Accessibility
 
@@ -599,7 +620,7 @@ A plain filter POJO must be made `Serializable` by its author, like any other be
 - **Easy Form Add-on** 1.0.0 or later — filter form and entity form.
 - **Easy Grid Add-on** 1.3.0 or later — results grid and row actions. 1.2.0 added custom button texts in a row action confirmation, `EasyRowAction.withConfirmation(String, ValueProvider, String, String)` ([EasyGridAddon#22](https://github.com/FlowingCode/EasyGridAddon/issues/22)), which [§3.10](#310-internationalization) needs for the delete confirmation buttons. 1.3.0 added `EasyRowAction.label` and `iconOnly` ([EasyGridAddon#26](https://github.com/FlowingCode/EasyGridAddon/issues/26)), which [§3.8](#38-actions) needs for row action labels that follow `setI18n`.
 - Vaadin Flow 24.10.8 or later — the highest of the two dependencies' pins.
-- **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-data`) — later phase, **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. Three things gate that path, none of which gate the add-on: `BaseFilter` is on the unmerged `base-filter` branch ([PR #115](https://github.com/FlowingCode/backend-core/pull/115), `1.2.0-SNAPSHOT`) and absent from `master`; `BaseFilter` does not implement `Serializable` (see [§5](#5-serialization)); and `QueryDao.filter(BaseFilter)` / `count(BaseFilter)` are `default` methods that throw `UnsupportedOperationException`. Verified against the branch tip `9babdd8` on 2026-09-14.
+- **BackendCore** (`com.flowingcode.backend-core:backend-core-model` and `backend-core-business`) 1.3.0 or later, **optional**, `<optional>true</optional>`, required only by [§3.13](#313-backendcore-integration-optional). Not transitive: consumers who want it declare it themselves, and everyone else builds without it. 1.2.0 added `BaseFilter` and the `BaseFilter` overloads of `QueryDao` ([backend-core#115](https://github.com/FlowingCode/backend-core/pull/115)), and 1.3.0 added them to the business `QueryService`. The tests and the demo also use `backend-core-business-impl`, `backend-core-data-impl`, Hibernate and H2: in test scope, and in compile scope only in the `demo-war` profile, which packages the demo as a WAR. The add-on jar never depends on them.
 - Lombok (per Flowing Code convention for new add-ons)
 
 ## 8. Non-Goals (Out of Scope)
