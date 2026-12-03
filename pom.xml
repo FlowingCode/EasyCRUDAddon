@@ -24,6 +24,9 @@
         <lombok.version>1.18.40</lombok.version>
         <easy-grid.version>1.3.0</easy-grid.version>
         <easy-form.version>1.0.0</easy-form.version>
+        <backend-core.version>1.3.0</backend-core.version>
+        <hibernate.version>6.5.2.Final</hibernate.version>
+        <h2.version>2.2.220</h2.version>
     </properties>
 
     <organization>
@@ -84,6 +87,18 @@
             <version>${easy-form.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.flowingcode.backend-core</groupId>
+            <artifactId>backend-core-model</artifactId>
+            <version>${backend-core.version}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>com.flowingcode.backend-core</groupId>
+            <artifactId>backend-core-business</artifactId>
+            <version>${backend-core.version}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <version>${lombok.version}</version>
@@ -93,6 +108,30 @@
             <groupId>com.flowingcode.vaadin.addons.demo</groupId>
             <artifactId>commons-demo</artifactId>
             <version>${flowingcode.commons.demo.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.flowingcode.backend-core</groupId>
+            <artifactId>backend-core-data-impl</artifactId>
+            <version>${backend-core.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.flowingcode.backend-core</groupId>
+            <artifactId>backend-core-business-impl</artifactId>
+            <version>${backend-core.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-core</artifactId>
+            <version>${hibernate.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>${h2.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -518,6 +557,27 @@
                 <dependency>
                     <groupId>org.slf4j</groupId>
                     <artifactId>slf4j-simple</artifactId>
+                </dependency>
+                <!-- the database of the BackendCore demo -->
+                <dependency>
+                    <groupId>com.flowingcode.backend-core</groupId>
+                    <artifactId>backend-core-data-impl</artifactId>
+                    <version>${backend-core.version}</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.flowingcode.backend-core</groupId>
+                    <artifactId>backend-core-business-impl</artifactId>
+                    <version>${backend-core.version}</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.hibernate.orm</groupId>
+                    <artifactId>hibernate-core</artifactId>
+                    <version>${hibernate.version}</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.h2database</groupId>
+                    <artifactId>h2</artifactId>
+                    <version>${h2.version}</version>
                 </dependency>
             </dependencies>
             <build>

@@ -22,6 +22,7 @@ package com.flowingcode.vaadin.addons.easycrud;
 import com.flowingcode.vaadin.addons.DemoLayout;
 import com.flowingcode.vaadin.addons.GithubLink;
 import com.flowingcode.vaadin.addons.demo.TabbedDemo;
+import com.flowingcode.vaadin.addons.easycrud.backendcore.EasyCrudBackendCoreDemo;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 
@@ -36,6 +37,7 @@ public class EasyCrudDemoView extends TabbedDemo {
     addDemo(EasyCrudEventsDemo.class);
     addDemo(EasyCrudCustomizationDemo.class);
     addDemo(EasyCrudLayoutDemo.class);
+    addDemo(EasyCrudBackendCoreDemo.class);
     setSizeFull();
   }
 }
