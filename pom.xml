@@ -27,6 +27,8 @@
         <backend-core.version>1.3.0</backend-core.version>
         <hibernate.version>6.5.2.Final</hibernate.version>
         <h2.version>2.2.220</h2.version>
+        <hibernate-validator.version>8.0.2.Final</hibernate-validator.version>
+        <expressly.version>5.0.0</expressly.version>
     </properties>
 
     <organization>
@@ -132,6 +134,19 @@
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <version>${h2.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Bean Validation provider required by EasyForm's BeanValidationBinder -->
+        <dependency>
+            <groupId>org.hibernate.validator</groupId>
+            <artifactId>hibernate-validator</artifactId>
+            <version>${hibernate-validator.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.glassfish.expressly</groupId>
+            <artifactId>expressly</artifactId>
+            <version>${expressly.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -578,6 +593,17 @@
                     <groupId>com.h2database</groupId>
                     <artifactId>h2</artifactId>
                     <version>${h2.version}</version>
+                </dependency>
+                <!-- Bean Validation provider required by EasyForm's BeanValidationBinder -->
+                <dependency>
+                    <groupId>org.hibernate.validator</groupId>
+                    <artifactId>hibernate-validator</artifactId>
+                    <version>${hibernate-validator.version}</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.glassfish.expressly</groupId>
+                    <artifactId>expressly</artifactId>
+                    <version>${expressly.version}</version>
                 </dependency>
             </dependencies>
             <build>
