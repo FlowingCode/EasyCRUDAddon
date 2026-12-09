@@ -66,7 +66,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>
  * The forms and the grid are exposed as they are, so they are configured through their own API:
- * see {@link #getFilterForm()}, {@link #getGrid()} and {@link #getEntityForm()}. Their layout and
+ * see {@code getFilterForm()}, {@code getGrid()} and {@code getEntityForm()}. Their layout and
  * the entity dialog are replaced through {@link #setSearchViewFactory} and
  * {@link #setDialogFactory}.
  *
@@ -373,7 +373,7 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
   /**
    * Sets the confirmation shown before deleting, replacing the default one from
    * {@link EasyCrudI18n}. Its buttons keep the texts from {@link EasyCrudI18n}, and later calls to
-   * {@link #setI18n} keep it. A confirmation set directly on {@link #getDeleteAction()} is
+   * {@link #setI18n} keep it. A confirmation set directly on {@code getDeleteAction()} is
    * replaced by the next call to {@link #setI18n}.
    *
    * @param title the title, or {@code null} for a dialog without a heading
