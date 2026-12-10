@@ -37,6 +37,9 @@ public class EasyCrudI18n implements Serializable {
   /** The text of the button that clears the filter. */
   private String clear = "Clear";
 
+  /** The summary of the collapsible filter area. */
+  private String filters = "Filters";
+
   /** The text of the button that opens the dialog over a new entity. */
   private String create = "New";
 
@@ -95,6 +98,18 @@ public class EasyCrudI18n implements Serializable {
    */
   public EasyCrudI18n setClear(String clear) {
     this.clear = clear;
+    return this;
+  }
+
+  /**
+   * Sets the summary of the collapsible filter area.
+   *
+   * @param filters the text to use
+   * @return this, for method chaining
+   * @see EasyCrud#setFilterCollapsible(boolean)
+   */
+  public EasyCrudI18n setFilters(String filters) {
+    this.filters = filters;
     return this;
   }
 

@@ -19,6 +19,7 @@ A complete CRUD (search, create, edit and delete) for any bean type, built from 
 * Customizable error handling
 * Internationalization of buttons, tooltips and dialog titles
 * Three-state (any / yes / no) filter for `Boolean` properties
+* Optional collapsible filter area
 * Replaceable search view layout and entity dialog
 * Full access to the underlying forms, grid and actions for further customization
 
@@ -219,7 +220,7 @@ crud.setI18n(new EasyCrudI18n()
     .setDelete("Eliminar"));
 ```
 
-`EasyCrudI18n` also holds the labels of the `Boolean` filter, the titles of the dialog, the texts and buttons of the delete confirmation, and the message of the default error handler. The Save and Cancel buttons of the dialog belong to the entity form, and are translated with `crud.getEntityForm().setI18n(...)`.
+`EasyCrudI18n` also holds the labels of the `Boolean` filter, the titles of the dialog, the texts and buttons of the delete confirmation, the message of the default error handler, and the summary of the collapsible filter area. The Save and Cancel buttons of the dialog belong to the entity form, and are translated with `crud.getEntityForm().setI18n(...)`.
 
 ### Layout and dialog
 
@@ -227,13 +228,20 @@ A `SearchViewFactory` arranges the filter form, the grid and the toolbar, and a 
 
 ```java
 crud.setSearchViewFactory((filterForm, grid, toolbar) ->
-    new VerticalLayout(new Details("Filters", filterForm), grid, toolbar));
+    new VerticalLayout(filterForm, grid, toolbar));
 
 crud.setDialogFactory((entityForm, mode) -> {
   Dialog dialog = new Dialog(entityForm);
   dialog.setHeaderTitle(mode == CrudMode.CREATE ? "New person" : "Edit person");
   return dialog;
 });
+```
+
+To let users hide the filters and give more room to the grid, make the filter area collapsible. The filter form is then shown inside a `Details` under a summary from `EasyCrudI18n` ("Filters" by default), in the place where the search view puts the form. It starts opened, and the `Details` is available for further configuration:
+
+```java
+crud.setFilterCollapsible(true);
+crud.getFilterDetails().setOpened(false); // start collapsed
 ```
 
 ## Special configuration when using Spring

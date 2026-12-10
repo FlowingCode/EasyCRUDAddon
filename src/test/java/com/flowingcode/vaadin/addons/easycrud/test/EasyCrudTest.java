@@ -42,6 +42,7 @@ import com.vaadin.flow.component.HasValue;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
+import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridSortOrder;
@@ -702,6 +703,91 @@ public class EasyCrudTest {
     assertTrue(view instanceof Div);
     assertEquals(List.of(crud.getGrid(), crud.getToolbar()), view.getChildren().toList());
     assertFalse(crud.getFilterForm().getParent().isPresent());
+  }
+
+  @Test
+  public void testFilterIsNotCollapsibleByDefault() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+
+    assertFalse(crud.isFilterCollapsible());
+    assertFalse(crud.getFilterDetails().getParent().isPresent());
+    assertSame(searchView(crud), crud.getFilterForm().getParent().orElseThrow());
+  }
+
+  @Test
+  public void testCollapsibleFilterTakesThePlaceOfTheForm() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+
+    crud.setFilterCollapsible(true);
+
+    Details details = crud.getFilterDetails();
+    assertTrue(crud.isFilterCollapsible());
+    assertEquals(List.of(details, crud.getToolbar(), crud.getGrid()),
+        searchView(crud).getChildren().toList());
+    assertEquals(List.of(crud.getFilterForm()), details.getContent().toList());
+    assertTrue(details.isOpened());
+    assertEquals("Filters", details.getSummaryText());
+  }
+
+  @Test
+  public void testCollapsibleFilterWorksWithSearchViewFactory() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+    crud.setFilterCollapsible(true);
+
+    crud.setSearchViewFactory(
+        (filterForm, grid, toolbar) -> new Div(grid, new Div(toolbar, filterForm)));
+
+    Component inner = searchView(crud).getChildren().toList().get(1);
+    assertEquals(List.of(crud.getToolbar(), crud.getFilterDetails()),
+        inner.getChildren().toList());
+    assertEquals(List.of(crud.getFilterForm()), crud.getFilterDetails().getContent().toList());
+  }
+
+  @Test
+  public void testCollapsibleFilterWithoutFormInLayout() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+    crud.setSearchViewFactory((filterForm, grid, toolbar) -> new Div(grid, toolbar));
+
+    crud.setFilterCollapsible(true);
+
+    assertFalse(crud.getFilterDetails().getParent().isPresent());
+    assertFalse(crud.getFilterForm().getParent().isPresent());
+  }
+
+  @Test
+  public void testCollapsibleFilterCanBeTurnedOffAndKeepsOpenedState() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+    crud.setFilterCollapsible(true);
+    crud.getFilterDetails().setOpened(false);
+
+    crud.setFilterCollapsible(false);
+
+    assertEquals(List.of(crud.getFilterForm(), crud.getToolbar(), crud.getGrid()),
+        searchView(crud).getChildren().toList());
+    assertFalse(crud.getFilterDetails().getParent().isPresent());
+
+    crud.setFilterCollapsible(true);
+
+    assertEquals(List.of(crud.getFilterForm()), crud.getFilterDetails().getContent().toList());
+    assertEquals(List.of(crud.getFilterDetails(), crud.getToolbar(), crud.getGrid()),
+        searchView(crud).getChildren().toList());
+    assertFalse(crud.getFilterDetails().isOpened());
+  }
+
+  @Test
+  public void testI18nSetsFilterSummary() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+    crud.setFilterCollapsible(true);
+
+    crud.setI18n(new EasyCrudI18n().setFilters("Filtros"));
+
+    assertEquals("Filtros", crud.getFilterDetails().getSummaryText());
   }
 
   @Test
