@@ -21,7 +21,6 @@ package com.flowingcode.vaadin.addons.easycrud;
 
 import com.flowingcode.vaadin.addons.demo.DemoSource;
 import com.vaadin.flow.component.Html;
-import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -36,8 +35,9 @@ public class EasyCrudLayoutDemo extends Div {
 
   //#if vaadin eq 0
   private final Html description = new Html("""
-      <div>The layout and the dialog come from two factories. Here the filters are in a collapsible
-      panel, the toolbar is below the grid, and the dialog is narrower, with its own title.
+      <div>The layout and the dialog come from two factories. Here the toolbar is below the grid,
+      the dialog is narrower, with its own title, and the filters are collapsible and start
+      collapsed.
       Press <b>Filters</b> to show them, and <b>New</b> or a pencil to open the dialog.</div>
       """);
   //#endif
@@ -48,12 +48,16 @@ public class EasyCrudLayoutDemo extends Div {
     EasyCrud<Person, PersonFilter> crud =
         new EasyCrud<>(Person.class, PersonFilter.class, new PersonService());
 
-    // Collapsible filters, and the toolbar below the grid
+    // The toolbar below the grid
     crud.setSearchViewFactory((filterForm, grid, toolbar) -> {
-      VerticalLayout layout = new VerticalLayout(new Details("Filters", filterForm), grid, toolbar);
+      VerticalLayout layout = new VerticalLayout(filterForm, grid, toolbar);
       layout.setPadding(false);
       return layout;
     });
+
+    // Collapsible filters, starting collapsed
+    crud.setFilterCollapsible(true);
+    crud.getFilterDetails().setOpened(false);
 
     // The CRUD still wires Save and Cancel, so the factory only builds the dialog
     crud.setDialogFactory((entityForm, mode) -> {

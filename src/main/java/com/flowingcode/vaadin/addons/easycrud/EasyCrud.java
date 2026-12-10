@@ -32,6 +32,7 @@ import com.vaadin.flow.component.HasSize;
 import com.vaadin.flow.component.HasStyle;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
@@ -42,6 +43,7 @@ import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.data.binder.BeanPropertySet;
 import com.vaadin.flow.data.binder.Setter;
 import com.vaadin.flow.data.provider.Query;
+import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.ValueProvider;
 import com.vaadin.flow.shared.Registration;
 import java.util.HashMap;
@@ -98,6 +100,18 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
   /** The grid of the entities matching the current filter. */
   @Getter
   private final EasyGrid<T> grid;
+
+  /**
+   * The collapsible panel that holds the filter form while the filter area is collapsible, as set
+   * with {@link #setFilterCollapsible}. It starts opened, its summary comes from
+   * {@link EasyCrudI18n}, and it is configured through its own API, for example
+   * {@code getFilterDetails().setOpened(false)} to start collapsed.
+   */
+  @Getter
+  private final Details filterDetails;
+
+  /** Whether the filter form is shown inside {@link #filterDetails}. */
+  private boolean filterCollapsible;
 
   /** The layout between the filter form and the grid that holds the New button. */
   @Getter
@@ -194,6 +208,10 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
     filterForm.readBean(createFilter());
     filterForm.setSaveAction(this::applyFilter);
     filterForm.setCancelAction(this::clearFilter);
+
+    filterDetails = new Details();
+    filterDetails.setOpened(true);
+    filterDetails.setWidthFull();
 
     createButton = new Button(VaadinIcon.PLUS.create(), e -> openCreateDialog());
     createButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -403,6 +421,32 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
     return this;
   }
 
+  /**
+   * Sets whether the filter form can be collapsed. When it can, the filter form is shown inside
+   * {@link #getFilterDetails()}, a collapsible panel with a summary from {@link EasyCrudI18n} that
+   * takes the place of the filter form in the layout of the {@link SearchViewFactory}. The panel
+   * starts opened and keeps its opened state when this is turned off and on again. By default the
+   * filter form cannot be collapsed.
+   *
+   * @param filterCollapsible {@code true} to make the filter form collapsible
+   * @return this, for method chaining
+   */
+  public EasyCrud<T, F> setFilterCollapsible(boolean filterCollapsible) {
+    this.filterCollapsible = filterCollapsible;
+    layOut();
+    return this;
+  }
+
+  /**
+   * Returns whether the filter form can be collapsed.
+   *
+   * @return {@code true} if the filter form is shown inside {@link #getFilterDetails()}
+   * @see #setFilterCollapsible(boolean)
+   */
+  public boolean isFilterCollapsible() {
+    return filterCollapsible;
+  }
+
   private void openDialog(T bean, CrudMode mode) {
     closeDialog();
     entityForm.readBean(bean);
@@ -437,6 +481,7 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
   private void layOut() {
     // a part the new factory leaves out must not stay in the previous layout
     filterForm.getElement().removeFromParent();
+    filterDetails.getElement().removeFromParent();
     toolbar.getElement().removeFromParent();
     grid.getElement().removeFromParent();
     Component searchView = Objects.requireNonNull(
@@ -444,6 +489,19 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
         "The search view factory returned null");
     getContent().removeAll();
     getContent().add(searchView);
+    if (filterCollapsible) {
+      wrapFilterForm();
+    }
+  }
+
+  /** Puts the filter details where the search view placed the filter form, holding the form. */
+  private void wrapFilterForm() {
+    Element form = filterForm.getElement();
+    Element parent = form.getParent();
+    if (parent != null) {
+      parent.insertChild(parent.indexOfChild(form), filterDetails.getElement());
+      filterDetails.add(filterForm);
+    }
   }
 
   private String dialogTitle(CrudMode mode) {
@@ -452,6 +510,7 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
 
   private void applyI18n() {
     filterForm.setI18n(new EasyFormI18n().setSave(i18n.getSearch()).setCancel(i18n.getClear()));
+    filterDetails.setSummaryText(i18n.getFilters());
     createButton.setText(i18n.getCreate());
     editAction.label(i18n.getEdit()).tooltip(i18n.getEdit());
     deleteAction.label(i18n.getDelete()).tooltip(i18n.getDelete());
