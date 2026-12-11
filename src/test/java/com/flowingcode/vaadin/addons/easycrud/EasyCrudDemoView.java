@@ -34,6 +34,7 @@ public class EasyCrudDemoView extends TabbedDemo {
 
   public EasyCrudDemoView() {
     addDemo(EasyCrudBasicDemo.class);
+    addDemo(EasyCrudCollapsibleFiltersDemo.class);
     addDemo(EasyCrudEventsDemo.class);
     addDemo(EasyCrudCustomizationDemo.class);
     addDemo(EasyCrudLayoutDemo.class);
