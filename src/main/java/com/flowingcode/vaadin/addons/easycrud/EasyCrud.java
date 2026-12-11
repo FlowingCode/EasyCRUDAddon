@@ -408,7 +408,9 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
 
   /**
    * Sets the factory that lays out the filter form, the toolbar and the grid, and applies it at
-   * once. The default layout stacks them vertically: filter form, toolbar, grid.
+   * once. The default layout puts the toolbar at the end of the button bar of the filter form,
+   * above the grid. When the filter form is collapsible, the toolbar is between the collapsible
+   * panel and the grid instead, so that it is shown while the filters are collapsed.
    *
    * @param searchViewFactory the factory, not {@code null}
    * @return this, for method chaining
@@ -473,13 +475,30 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
 
   private Component createDefaultSearchView(EasyForm<F> filterForm, EasyGrid<T> grid,
       Component toolbar) {
-    VerticalLayout layout = new VerticalLayout(filterForm, toolbar, grid);
+    Component filter;
+    if (filterCollapsible) {
+      // the toolbar stays out of the collapsible panel, so that it is shown while the filters are
+      // collapsed, and close to it, since the panel already has space below
+      VerticalLayout header = new VerticalLayout(filterForm, toolbar);
+      header.setPadding(false);
+      header.setSpacing(false);
+      filter = header;
+    } else {
+      filterForm.addToButtonBarEnd(toolbar);
+      filter = filterForm;
+    }
+    VerticalLayout layout = new VerticalLayout(filter, grid);
     layout.setPadding(false);
     return layout;
   }
 
   private void layOut() {
     // a part the new factory leaves out must not stay in the previous layout
+    if (toolbar.getParent().equals(filterForm.getSaveButton().getParent())) {
+      filterForm.removeFromButtonBar(toolbar);
+    }
+    // the slot of the button bar must not follow the toolbar into another layout
+    toolbar.getElement().removeAttribute("slot");
     filterForm.getElement().removeFromParent();
     filterDetails.getElement().removeFromParent();
     toolbar.getElement().removeFromParent();
