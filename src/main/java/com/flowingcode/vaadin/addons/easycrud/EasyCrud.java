@@ -425,7 +425,7 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
 
   /**
    * Sets whether the filter form can be collapsed. When it can, the filter form is shown inside
-   * {@link #getFilterDetails()}, a collapsible panel with a summary from {@link EasyCrudI18n} that
+   * {@code getFilterDetails()}, a collapsible panel with a summary from {@link EasyCrudI18n} that
    * takes the place of the filter form in the layout of the {@link SearchViewFactory}. The panel
    * starts opened and keeps its opened state when this is turned off and on again. By default the
    * filter form cannot be collapsed.
@@ -442,7 +442,7 @@ public class EasyCrud<T, F> extends Composite<VerticalLayout>
   /**
    * Returns whether the filter form can be collapsed.
    *
-   * @return {@code true} if the filter form is shown inside {@link #getFilterDetails()}
+   * @return {@code true} if the filter form is shown inside {@code getFilterDetails()}
    * @see #setFilterCollapsible(boolean)
    */
   public boolean isFilterCollapsible() {
