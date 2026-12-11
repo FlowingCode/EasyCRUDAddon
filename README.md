@@ -224,11 +224,14 @@ crud.setI18n(new EasyCrudI18n()
 
 ### Layout and dialog
 
-A `SearchViewFactory` arranges the filter form, the grid and the toolbar, and a `DialogFactory` builds the dialog that holds the entity form. The CRUD still handles Save and Cancel.
+By default, the New button sits at the right of the Search and Clear buttons of the filter form, above the grid. A `SearchViewFactory` arranges the filter form, the grid and the toolbar differently, and a `DialogFactory` builds the dialog that holds the entity form. The CRUD still handles Save and Cancel.
 
 ```java
-crud.setSearchViewFactory((filterForm, grid, toolbar) ->
-    new VerticalLayout(filterForm, grid, toolbar));
+crud.setSearchViewFactory((filterForm, grid, toolbar) -> {
+  VerticalLayout layout = new VerticalLayout(toolbar, filterForm, grid);
+  layout.setHorizontalComponentAlignment(Alignment.END, toolbar);
+  return layout;
+});
 
 crud.setDialogFactory((entityForm, mode) -> {
   Dialog dialog = new Dialog(entityForm);
@@ -237,7 +240,7 @@ crud.setDialogFactory((entityForm, mode) -> {
 });
 ```
 
-To let users hide the filters and give more room to the grid, make the filter area collapsible. The filter form is then shown inside a `Details` under a summary from `EasyCrudI18n` ("Filters" by default), in the place where the search view puts the form. It starts opened, and the `Details` is available for further configuration:
+To let users hide the filters and give more room to the grid, make the filter area collapsible. The filter form is then shown inside a `Details` under a summary from `EasyCrudI18n` ("Filters" by default), in the place where the search view puts the form. With the default layout, the New button then moves out of the filter form to a row of its own between the filters and the grid, so that it stays visible while the filters are collapsed. The filter area starts opened, and the `Details` is available for further configuration:
 
 ```java
 crud.setFilterCollapsible(true);

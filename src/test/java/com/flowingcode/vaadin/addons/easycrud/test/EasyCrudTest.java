@@ -683,13 +683,54 @@ public class EasyCrudTest {
         }).orElseThrow();
   }
 
+  /** Asserts the default layout: the toolbar at the end of the filter form's button bar. */
+  private static void assertToolbarInFilterForm(EasyCrud<Person, PersonFilter> crud) {
+    assertEquals(List.of(crud.getFilterForm(), crud.getGrid()),
+        searchView(crud).getChildren().toList());
+    Component buttonBar = crud.getFilterForm().getSaveButton().getParent().orElseThrow();
+    assertSame(buttonBar, crud.getToolbar().getParent().orElseThrow());
+    assertEquals("end", crud.getToolbar().getElement().getAttribute("slot"));
+  }
+
+  /** Asserts the default layout of a collapsible filter: the toolbar below the details. */
+  private static void assertToolbarBelowFilterDetails(EasyCrud<Person, PersonFilter> crud) {
+    List<Component> children = searchView(crud).getChildren().toList();
+    assertEquals(2, children.size());
+    assertSame(crud.getGrid(), children.get(1));
+    assertEquals(List.of(crud.getFilterDetails(), crud.getToolbar()),
+        children.get(0).getChildren().toList());
+    assertNull(crud.getToolbar().getElement().getAttribute("slot"));
+    assertEquals(List.of(crud.getFilterForm()), crud.getFilterDetails().getContent().toList());
+  }
+
   @Test
-  public void testDefaultSearchViewStacksFormToolbarAndGrid() {
+  public void testDefaultSearchViewPutsToolbarInFilterForm() {
     EasyCrud<Person, PersonFilter> crud =
         new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
 
+    assertToolbarInFilterForm(crud);
+    // the toolbar comes after the Search and Clear buttons
+    assertEquals(List.of(crud.getFilterForm().getSaveButton(),
+        crud.getFilterForm().getCancelButton(), crud.getToolbar()),
+        crud.getToolbar().getParent().orElseThrow().getChildren().toList());
+  }
+
+  @Test
+  public void testSearchViewFactoryTakesToolbarOutOfFilterForm() {
+    EasyCrud<Person, PersonFilter> crud =
+        new EasyCrud<>(Person.class, PersonFilter.class, new RecordingService());
+    // attached, moving the toolbar out of the button bar detaches it, which clears its slot
+    ui.getInternals().setSession(stubSession());
+    ui.add(crud);
+
+    crud.setSearchViewFactory((filterForm, grid, toolbar) -> new Div(filterForm, toolbar, grid));
+
     assertEquals(List.of(crud.getFilterForm(), crud.getToolbar(), crud.getGrid()),
         searchView(crud).getChildren().toList());
+    assertNull(crud.getToolbar().getElement().getAttribute("slot"));
+    assertEquals(List.of(crud.getFilterForm().getSaveButton(),
+        crud.getFilterForm().getCancelButton()),
+        crud.getFilterForm().getSaveButton().getParent().orElseThrow().getChildren().toList());
   }
 
   @Test
@@ -712,7 +753,7 @@ public class EasyCrudTest {
 
     assertFalse(crud.isFilterCollapsible());
     assertFalse(crud.getFilterDetails().getParent().isPresent());
-    assertSame(searchView(crud), crud.getFilterForm().getParent().orElseThrow());
+    assertToolbarInFilterForm(crud);
   }
 
   @Test
@@ -724,9 +765,7 @@ public class EasyCrudTest {
 
     Details details = crud.getFilterDetails();
     assertTrue(crud.isFilterCollapsible());
-    assertEquals(List.of(details, crud.getToolbar(), crud.getGrid()),
-        searchView(crud).getChildren().toList());
-    assertEquals(List.of(crud.getFilterForm()), details.getContent().toList());
+    assertToolbarBelowFilterDetails(crud);
     assertTrue(details.isOpened());
     assertEquals("Filters", details.getSummaryText());
   }
@@ -767,15 +806,12 @@ public class EasyCrudTest {
 
     crud.setFilterCollapsible(false);
 
-    assertEquals(List.of(crud.getFilterForm(), crud.getToolbar(), crud.getGrid()),
-        searchView(crud).getChildren().toList());
+    assertToolbarInFilterForm(crud);
     assertFalse(crud.getFilterDetails().getParent().isPresent());
 
     crud.setFilterCollapsible(true);
 
-    assertEquals(List.of(crud.getFilterForm()), crud.getFilterDetails().getContent().toList());
-    assertEquals(List.of(crud.getFilterDetails(), crud.getToolbar(), crud.getGrid()),
-        searchView(crud).getChildren().toList());
+    assertToolbarBelowFilterDetails(crud);
     assertFalse(crud.getFilterDetails().isOpened());
   }
 

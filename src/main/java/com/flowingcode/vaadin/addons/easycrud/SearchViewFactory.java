@@ -27,7 +27,8 @@ import java.io.Serializable;
 
 /**
  * Lays out the filter form, the toolbar and the grid of an {@link EasyCrud}. The default layout
- * stacks them vertically: filter form, toolbar, grid.
+ * puts the toolbar at the end of the button bar of the filter form, above the grid, or between the
+ * collapsible panel and the grid when the filter form is collapsible.
  *
  * @param <T> the entity type
  * @param <F> the filter type
